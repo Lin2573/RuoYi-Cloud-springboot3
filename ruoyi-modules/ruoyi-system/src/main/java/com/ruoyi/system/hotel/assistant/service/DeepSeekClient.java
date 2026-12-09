@@ -1,6 +1,9 @@
 package com.ruoyi.system.hotel.assistant.service;
 
 import java.io.IOException;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.util.function.Consumer;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -65,12 +68,22 @@ public class DeepSeekClient
      */
     public JSONObject chat(String model, List<JSONObject> messages, JSONArray tools, int maxTokens, double temperature)
     {
+        return chat(model, messages, tools, maxTokens, temperature, null);
+    }
+
+    public JSONObject chat(String model, List<JSONObject> messages, JSONArray tools, int maxTokens,
+            double temperature, Consumer<String> output)
+    {
         JSONObject body = new JSONObject();
         body.put("model", model);
         body.put("messages", messages);
         body.put("temperature", temperature);
         body.put("max_tokens", maxTokens);
-        body.put("stream", false);
+        body.put("stream", output != null);
+        if (output != null)
+        {
+            body.put("stream_options", JSONObject.of("include_usage", true));
+        }
         if (tools != null && !tools.isEmpty())
         {
             body.put("tools", tools);
@@ -87,6 +100,10 @@ public class DeepSeekClient
         HttpResponse<String> response;
         try
         {
+            if (output != null)
+            {
+                return readStream(request, output);
+            }
             response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
         }
         catch (HttpTimeoutException e)
@@ -190,6 +207,67 @@ public class DeepSeekClient
             return false;
         }
         return todayTokens() >= props.getDailyTokenBudget();
+    }
+
+    private JSONObject readStream(HttpRequest request, Consumer<String> output) throws IOException, InterruptedException
+    {
+        var response = httpClient.send(request, HttpResponse.BodyHandlers.ofInputStream());
+        try (var reader = new BufferedReader(new InputStreamReader(response.body(), StandardCharsets.UTF_8)))
+        {
+            if (response.statusCode() != 200)
+            {
+                throw new ServiceException("模型服务异常（" + response.statusCode() + "）");
+            }
+            StringBuilder text = new StringBuilder();
+            JSONArray tools = new JSONArray();
+            String finish = null;
+            String line;
+            while ((line = reader.readLine()) != null)
+            {
+                if (!line.startsWith("data:")) continue;
+                String payload = line.substring(5).trim();
+                if ("[DONE]".equals(payload)) break;
+                if (payload.isEmpty()) continue;
+                JSONObject chunk = JSON.parseObject(payload);
+                if (chunk.containsKey("error")) throw new ServiceException("模型响应中断");
+                if (chunk.getJSONObject("usage") != null) recordUsage(chunk.getJSONObject("usage"));
+                JSONObject choice = firstChoice(chunk);
+                if (choice == null) continue;
+                if (choice.getString("finish_reason") != null) finish = choice.getString("finish_reason");
+                JSONObject delta = choice.getJSONObject("delta");
+                if (delta == null) continue;
+                String token = delta.getString("content");
+                if (token != null && !token.isEmpty())
+                {
+                    text.append(token);
+                    output.accept(token);
+                }
+                JSONArray calls = delta.getJSONArray("tool_calls");
+                if (calls == null) continue;
+                for (int i = 0; i < calls.size(); i++)
+                {
+                    JSONObject part = calls.getJSONObject(i);
+                    int index = part.getIntValue("index");
+                    if (index == tools.size())
+                    {
+                        tools.add(JSONObject.of("type", "function", "function", JSONObject.of("arguments", "")));
+                    }
+                    JSONObject call = tools.getJSONObject(index);
+                    if (part.getString("id") != null) call.put("id", part.getString("id"));
+                    JSONObject fn = part.getJSONObject("function");
+                    if (fn == null) continue;
+                    JSONObject target = call.getJSONObject("function");
+                    if (fn.getString("name") != null) target.put("name", fn.getString("name"));
+                    if (fn.getString("arguments") != null)
+                    {
+                        target.put("arguments", target.getString("arguments") + fn.getString("arguments"));
+                    }
+                }
+            }
+            if (finish == null) throw new ServiceException("模型响应中断，请重试");
+            JSONObject message = JSONObject.of("content", text.toString(), "tool_calls", tools);
+            return JSONObject.of("choices", JSONArray.of(JSONObject.of("message", message, "finish_reason", finish)));
+        }
     }
 
     private String endpoint()

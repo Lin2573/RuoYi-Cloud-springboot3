@@ -66,7 +66,12 @@ public class HotelRoomService
         {
             throw new ServiceException("房间在住中，请通过退房流程修改房态");
         }
-        return roomMapper.updateRoomStatus(roomId, status);
+        int changed = roomMapper.changeRoomStatus(roomId, room.getStatus(), status);
+        if (changed == 0)
+        {
+            throw new ServiceException("房态已变化，请刷新后重试");
+        }
+        return changed;
     }
 
     /** 前台房态图 */

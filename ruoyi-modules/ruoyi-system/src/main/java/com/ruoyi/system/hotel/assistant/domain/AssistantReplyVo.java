@@ -36,4 +36,8 @@ public class AssistantReplyVo
     public void setSource(String source) { this.source = source; }
     public List<String> getTools() { return tools; }
     public void setTools(List<String> tools) { this.tools = tools; }
+
+    private List<java.util.Map<String, Object>> rooms;
+    public List<java.util.Map<String, Object>> getRooms() { return rooms; }
+    public void setRooms(List<java.util.Map<String, Object>> rooms) { this.rooms = rooms; }
 }

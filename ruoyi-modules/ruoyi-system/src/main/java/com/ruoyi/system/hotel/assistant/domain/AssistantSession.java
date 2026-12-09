@@ -49,4 +49,15 @@ public class AssistantSession
     public void setHistory(List<AssistantMessage> history) { this.history = history; }
     public Long getUpdateTime() { return updateTime; }
     public void setUpdateTime(Long updateTime) { this.updateTime = updateTime; }
+
+    private Integer guests;
+    private Integer budget;
+    private String bedType;
+
+    public Integer getGuests() { return guests; }
+    public void setGuests(Integer guests) { this.guests = guests; }
+    public Integer getBudget() { return budget; }
+    public void setBudget(Integer budget) { this.budget = budget; }
+    public String getBedType() { return bedType; }
+    public void setBedType(String bedType) { this.bedType = bedType; }
 }

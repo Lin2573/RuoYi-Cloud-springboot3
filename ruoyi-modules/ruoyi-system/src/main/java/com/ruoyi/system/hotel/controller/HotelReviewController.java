@@ -94,6 +94,16 @@ public class HotelReviewController extends BaseController
     {
         startPage();
         List<HotelReview> list = reviewService.selectList(query);
+        for (HotelReview review : list)
+        {
+            review.setRoomNo(null);
+            review.setOrderId(null);
+            review.setCheckinId(null);
+            review.setUserId(null);
+            review.setCheckInTime(null);
+            review.setCheckOutTime(null);
+            review.setReplyBy(null);
+        }
         return getDataTable(list);
     }
 

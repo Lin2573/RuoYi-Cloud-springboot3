@@ -21,6 +21,9 @@ public interface HotelRoomMapper
 
     int deleteRoomByIds(Long[] roomIds);
 
+    int changeRoomStatus(@Param("roomId") Long roomId, @Param("expected") String expected,
+            @Param("status") String status);
+
     int updateRoomStatus(@Param("roomId") Long roomId, @Param("status") String status);
 
     /** 房态图：房间 + 在住客人 + 预计退房时间 */

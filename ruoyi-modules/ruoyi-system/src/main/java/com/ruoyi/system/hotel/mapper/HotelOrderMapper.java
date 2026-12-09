@@ -36,4 +36,8 @@ public interface HotelOrderMapper
 
     /** 营收报表 */
     List<java.util.Map<String, Object>> selectRevenueReport(@Param("begin") String begin, @Param("end") String end);
+
+    List<java.util.Map<String, Object>> selectDashboard(@Param("begin") String begin, @Param("end") String end);
+
+    java.util.Map<String, Object> selectCurrentCounts();
 }

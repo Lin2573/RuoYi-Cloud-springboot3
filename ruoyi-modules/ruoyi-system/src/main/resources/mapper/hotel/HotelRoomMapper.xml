@@ -37,7 +37,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 
     <select id="selectStatusBoard" resultType="com.ruoyi.system.hotel.domain.HotelRoom">
         select r.room_id, r.room_no, r.floor, r.type_id, r.status, t.type_name,
-               g.real_name as guestName, c.check_out_time as checkOutTime
+               t.base_price as price, concat(left(g.real_name, 1), '**') as guestName, c.check_out_time as checkOutTime
         from hotel_room r
         left join hotel_room_type t on r.type_id = t.type_id
         left join hotel_checkin c on c.room_id = r.room_id and c.status = '0' and c.del_flag = '0'
@@ -93,6 +93,11 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <foreach collection="array" item="roomId" open="(" separator="," close=")">
             #{roomId}
         </foreach>
+    </update>
+
+    <update id="changeRoomStatus">
+        update hotel_room set status = #{status}, update_time = sysdate()
+        where room_id = #{roomId} and status = #{expected} and del_flag = '0'
     </update>
 
     <update id="updateRoomStatus">

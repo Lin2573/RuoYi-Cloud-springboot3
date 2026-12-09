@@ -1,6 +1,7 @@
 package com.ruoyi.system.hotel.service;
 
 import java.math.BigDecimal;
+import com.ruoyi.system.hotel.domain.HotelPriceCalendar;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -48,8 +49,14 @@ public class HotelOrderService
 
     public List<HotelOrder> selectMyOrders(Long userId)
     {
+        return selectMyOrders(userId, null);
+    }
+
+    public List<HotelOrder> selectMyOrders(Long userId, String orderStatus)
+    {
         HotelOrder query = new HotelOrder();
         query.setUserId(userId);
+        query.setOrderStatus(orderStatus);
         return orderMapper.selectOrderList(query);
     }
 
@@ -194,6 +201,7 @@ public class HotelOrderService
             vo.setArea(type.getArea());
             vo.setMaxOccupancy(type.getMaxOccupancy());
             vo.setBasePrice(type.getBasePrice());
+            vo.setAvgScore(type.getAvgScore());
             vo.setFacilities(type.getFacilities());
             vo.setDescription(type.getDescription());
             vo.setCoverImage(type.getCoverImage());
@@ -203,8 +211,10 @@ public class HotelOrderService
             vo.setNights(nights);
             try
             {
-                BigDecimal totalPrice = priceService.sumPrice(type.getTypeId(),
-                        HotelUtils.toSqlDate(in), HotelUtils.toSqlDate(out));
+                List<HotelPriceCalendar> prices = priceService.dailyPrices(type.getTypeId(), checkInDate, checkOutDate);
+                vo.setDailyPrices(prices);
+                BigDecimal totalPrice = prices.stream().map(HotelPriceCalendar::getPrice)
+                        .reduce(BigDecimal.ZERO, BigDecimal::add);
                 vo.setTotalPrice(totalPrice);
                 vo.setAvgNightlyPrice(totalPrice.divide(new BigDecimal(nights), 2, RoundingMode.HALF_UP));
             }

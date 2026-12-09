@@ -1,6 +1,11 @@
 package com.ruoyi.system.hotel.assistant.controller;
 
 import java.util.List;
+import java.io.IOException;
+import java.io.PrintWriter;
+import jakarta.servlet.http.HttpServletResponse;
+import com.alibaba.fastjson2.JSON;
+import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -39,6 +44,22 @@ public class HotelAssistantController extends BaseController
     {
         AssistantReplyVo vo = assistantService.chat(form);
         return success(vo);
+    }
+
+    @RequiresPermissions("hotel:assistant:chat")
+    @PostMapping(value = "/stream", produces = "text/event-stream")
+    public void stream(@RequestBody AssistantChatForm form, HttpServletResponse response) throws IOException
+    {
+        response.setContentType("text/event-stream;charset=UTF-8");
+        response.setHeader("Cache-Control", "no-store");
+        response.setHeader("X-Accel-Buffering", "no");
+        PrintWriter writer = response.getWriter();
+        AssistantReplyVo reply = assistantService.chat(form, token -> {
+            writer.write("data: " + JSON.toJSONString(Map.of("token", token)) + "\n\n");
+            writer.flush();
+        });
+        writer.write("data: " + JSON.toJSONString(Map.of("reply", reply)) + "\n\n");
+        writer.flush();
     }
 
     /**

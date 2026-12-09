@@ -55,4 +55,8 @@ public class HotelRoomType extends BaseEntity
     public void setDelFlag(String delFlag) { this.delFlag = delFlag; }
     public Integer getRoomCount() { return roomCount; }
     public void setRoomCount(Integer roomCount) { this.roomCount = roomCount; }
+
+    private java.math.BigDecimal avgScore;
+    public java.math.BigDecimal getAvgScore() { return avgScore; }
+    public void setAvgScore(java.math.BigDecimal avgScore) { this.avgScore = avgScore; }
 }

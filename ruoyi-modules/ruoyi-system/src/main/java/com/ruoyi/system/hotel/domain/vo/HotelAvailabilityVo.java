@@ -1,6 +1,8 @@
 package com.ruoyi.system.hotel.domain.vo;
 
 import java.math.BigDecimal;
+import java.util.List;
+import com.ruoyi.system.hotel.domain.HotelPriceCalendar;
 
 /**
  * 房型可售情况（按入住/离店日期区间统计）
@@ -87,4 +89,12 @@ public class HotelAvailabilityVo
     public void setTotalPrice(BigDecimal totalPrice) { this.totalPrice = totalPrice; }
     public BigDecimal getAvgNightlyPrice() { return avgNightlyPrice; }
     public void setAvgNightlyPrice(BigDecimal avgNightlyPrice) { this.avgNightlyPrice = avgNightlyPrice; }
+
+    private BigDecimal avgScore;
+    private List<HotelPriceCalendar> dailyPrices;
+
+    public BigDecimal getAvgScore() { return avgScore; }
+    public void setAvgScore(BigDecimal avgScore) { this.avgScore = avgScore; }
+    public List<HotelPriceCalendar> getDailyPrices() { return dailyPrices; }
+    public void setDailyPrices(List<HotelPriceCalendar> dailyPrices) { this.dailyPrices = dailyPrices; }
 }

@@ -161,4 +161,27 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         order by statDate
     </select>
 
+    <!-- 支付、下单、评价分别按业务发生时间统计。房态是当前快照。 -->
+    <select id="selectDashboard" resultType="java.util.LinkedHashMap">
+        select 'type' as category, coalesce(t.type_name, '未分类') as label,
+               count(*) as quantity, sum(o.pay_amount) as amount
+        from hotel_order o left join hotel_room_type t on t.type_id = o.type_id
+        where o.del_flag = '0' and o.pay_status = '1'
+          and o.pay_time &gt;= #{begin} and o.pay_time &lt; date_add(#{end}, interval 1 day)
+        group by o.type_id, t.type_name
+        union all
+        select 'order', order_status, count(*), 0 from hotel_order
+        where del_flag = '0' and create_time &gt;= #{begin} and create_time &lt; date_add(#{end}, interval 1 day)
+        group by order_status
+        union all
+        select 'room', status, count(*), 0 from hotel_room where del_flag = '0' group by status
+        union all
+        select 'score', cast(score as char), count(*), 0 from hotel_review
+        where del_flag = '0' and create_time &gt;= #{begin} and create_time &lt; date_add(#{end}, interval 1 day)
+        group by score
+    </select>
+    <select id="selectCurrentCounts" resultType="java.util.LinkedHashMap">
+        select (select count(distinct room_id) from hotel_checkin where status = '0' and del_flag = '0') as inHouse,
+               (select count(*) from hotel_order where order_status = '1' and del_flag = '0') as pendingCheckin
+    </select>
 </mapper>

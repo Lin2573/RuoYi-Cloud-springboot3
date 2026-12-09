@@ -11,7 +11,6 @@ import java.util.Map;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import com.ruoyi.system.hotel.domain.HotelCheckin;
-import com.ruoyi.system.hotel.domain.HotelOrder;
 import com.ruoyi.system.hotel.domain.vo.OccupancyReportVo;
 import com.ruoyi.system.hotel.domain.vo.RevenueReportVo;
 import com.ruoyi.system.hotel.mapper.HotelCheckinMapper;
@@ -68,7 +67,7 @@ public class HotelReportService
                 HotelUtils.toSqlDate(start), HotelUtils.toSqlDate(stop.plusDays(1)));
         for (LocalDate date = start; !date.isAfter(stop); date = date.plusDays(1))
         {
-            int occupied = 0;
+            java.util.Set<Long> rooms = new java.util.HashSet<>();
             Date dayStart = HotelUtils.toSqlDate(date);
             Date dayEnd = HotelUtils.toSqlDate(date.plusDays(1));
             for (HotelCheckin checkin : checkins)
@@ -77,9 +76,10 @@ public class HotelReportService
                 Date out = checkin.getActualOutTime();
                 if (in != null && in.before(dayEnd) && (out == null || out.after(dayStart)))
                 {
-                    occupied++;
+                    if (checkin.getRoomId() != null) rooms.add(checkin.getRoomId());
                 }
             }
+            int occupied = rooms.size();
             OccupancyReportVo vo = new OccupancyReportVo();
             vo.setStatDate(date.format(HotelUtils.DATE_FMT));
             vo.setTotalRooms(totalRooms);
@@ -88,6 +88,11 @@ public class HotelReportService
             list.add(vo);
         }
         return list;
+    }
+
+    public List<Map<String, Object>> dashboard(Date begin, Date end)
+    {
+        return orderMapper.selectDashboard(HotelUtils.format(begin), HotelUtils.format(end));
     }
 
     /** 首页概览 */
@@ -99,13 +104,9 @@ public class HotelReportService
         BigDecimal amount = todayRevenue.isEmpty() ? BigDecimal.ZERO : todayRevenue.get(0).getAmount();
         int totalRooms = roomMapper.countAll();
 
-        HotelCheckin query = new HotelCheckin();
-        query.setStatus("0");
-        int inHouse = checkinMapper.selectCheckinList(query).size();
-
-        HotelOrder orderQuery = new HotelOrder();
-        orderQuery.setOrderStatus("1");
-        int pendingCheckin = orderMapper.selectOrderList(orderQuery).size();
+        Map<String, Object> counts = orderMapper.selectCurrentCounts();
+        int inHouse = toInt(counts.get("inHouse"));
+        int pendingCheckin = toInt(counts.get("pendingCheckin"));
 
         data.put("todayRevenue", amount);
         data.put("inHouse", inHouse);

@@ -7,6 +7,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <sql id="selectRoomTypeVo">
         select type_id, type_name, type_code, bed_type, area, max_occupancy, base_price, facilities,
                cover_image, description, sort, status, del_flag, create_by, create_time, update_by, update_time, remark
+               , (select round(avg(v.score), 1) from hotel_review v
+                  where v.type_id = hotel_room_type.type_id and v.del_flag = '0') as avg_score
         from hotel_room_type
     </sql>
 

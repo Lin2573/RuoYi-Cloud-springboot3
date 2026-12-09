@@ -21,6 +21,7 @@ public class HotelRoom extends BaseEntity
     /** 非表字段 */
     private String typeName;
     private String guestName;
+    @com.fasterxml.jackson.annotation.JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
     private Date checkOutTime;
     private BigDecimal price;
 

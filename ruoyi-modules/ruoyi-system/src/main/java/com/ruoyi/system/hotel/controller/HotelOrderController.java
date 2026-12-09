@@ -44,10 +44,10 @@ public class HotelOrderController extends BaseController
 
     /** 住客：我的订单 */
     @GetMapping("/my")
-    public TableDataInfo myOrders()
+    public TableDataInfo myOrders(@RequestParam(required = false) String orderStatus)
     {
         startPage();
-        List<HotelOrder> list = orderService.selectMyOrders(SecurityUtils.getUserId());
+        List<HotelOrder> list = orderService.selectMyOrders(SecurityUtils.getUserId(), orderStatus);
         return getDataTable(list);
     }
 

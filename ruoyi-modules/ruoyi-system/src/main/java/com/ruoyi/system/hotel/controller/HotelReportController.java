@@ -40,6 +40,14 @@ public class HotelReportController extends BaseController
         return success(reportService.occupancy(begin, end));
     }
 
+    @RequiresPermissions("hotel:report:view")
+    @GetMapping("/dashboard")
+    public AjaxResult dashboard(@RequestParam @DateTimeFormat(pattern = "yyyy-MM-dd") Date begin,
+            @RequestParam @DateTimeFormat(pattern = "yyyy-MM-dd") Date end)
+    {
+        return success(reportService.dashboard(begin, end));
+    }
+
     /** 首页概览：今日营收、在住、待入住、入住率 */
     @RequiresPermissions("hotel:report:view")
     @GetMapping("/summary")

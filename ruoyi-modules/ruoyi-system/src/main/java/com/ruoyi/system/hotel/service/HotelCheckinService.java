@@ -161,7 +161,10 @@ public class HotelCheckinService
         checkinMapper.insertCheckin(checkin);
 
         // 房态：在住
-        roomMapper.updateRoomStatus(room.getRoomId(), "2");
+        if (roomMapper.changeRoomStatus(room.getRoomId(), "0", "2") == 0)
+        {
+            throw new ServiceException("房间已不可用，请重新选房");
+        }
 
         // 订单：已入住 + 分配房间
         HotelOrder orderUpdate = new HotelOrder();
@@ -214,7 +217,10 @@ public class HotelCheckinService
 
         // 原房间转为待清扫，新房间在住
         roomMapper.updateRoomStatus(checkin.getRoomId(), "4");
-        roomMapper.updateRoomStatus(newRoom.getRoomId(), "2");
+        if (roomMapper.changeRoomStatus(newRoom.getRoomId(), "0", "2") == 0)
+        {
+            throw new ServiceException("房间已不可用，请重新选房");
+        }
 
         HotelCheckin update = new HotelCheckin();
         update.setCheckinId(checkin.getCheckinId());
