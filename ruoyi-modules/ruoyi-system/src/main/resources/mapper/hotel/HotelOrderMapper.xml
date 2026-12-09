@@ -1,0 +1,164 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.system.hotel.mapper.HotelOrderMapper">
+
+    <sql id="selectOrderVo">
+        select o.order_id, o.order_no, o.user_id, o.type_id, o.room_id, o.check_in_date, o.check_out_date,
+               o.nights, o.room_count, o.guest_num, o.contact_name, o.contact_phone, o.total_amount,
+               o.pay_amount, o.pay_status, o.order_status, o.pay_type, o.pay_time, o.trade_no,
+               o.cancel_time, o.cancel_reason, o.del_flag, o.create_by, o.create_time, o.update_by,
+               o.update_time, o.remark,
+               t.type_name, u.user_name, r.room_no, g.real_name as guestName
+        from hotel_order o
+        left join hotel_room_type t on o.type_id = t.type_id
+        left join sys_user u on o.user_id = u.user_id
+        left join hotel_room r on o.room_id = r.room_id
+        left join hotel_checkin c on c.order_id = o.order_id and c.status = '0' and c.del_flag = '0'
+        left join hotel_guest g on c.guest_id = g.guest_id
+    </sql>
+
+    <select id="selectOrderList" parameterType="com.ruoyi.system.hotel.domain.HotelOrder"
+            resultType="com.ruoyi.system.hotel.domain.HotelOrder">
+        <include refid="selectOrderVo"/>
+        <where>
+            o.del_flag = '0'
+            <if test="orderNo != null and orderNo != ''"> and o.order_no like concat('%', #{orderNo}, '%')</if>
+            <if test="userId != null"> and o.user_id = #{userId}</if>
+            <if test="typeId != null"> and o.type_id = #{typeId}</if>
+            <if test="payStatus != null and payStatus != ''"> and o.pay_status = #{payStatus}</if>
+            <if test="orderStatus != null and orderStatus != ''"> and o.order_status = #{orderStatus}</if>
+            <if test="contactName != null and contactName != ''"> and o.contact_name like concat('%', #{contactName}, '%')</if>
+            <if test="params.beginTime != null and params.beginTime != ''">
+                and o.check_in_date &gt;= #{params.beginTime}
+            </if>
+            <if test="params.endTime != null and params.endTime != ''">
+                and o.check_out_date &lt;= #{params.endTime}
+            </if>
+        </where>
+        order by o.order_id desc
+    </select>
+
+    <select id="selectOrderById" parameterType="Long" resultType="com.ruoyi.system.hotel.domain.HotelOrder">
+        <include refid="selectOrderVo"/>
+        where o.order_id = #{orderId}
+    </select>
+
+    <select id="selectOrderByNo" parameterType="String" resultType="com.ruoyi.system.hotel.domain.HotelOrder">
+        <include refid="selectOrderVo"/>
+        where o.order_no = #{orderNo} and o.del_flag = '0' limit 1
+    </select>
+
+    <insert id="insertOrder" parameterType="com.ruoyi.system.hotel.domain.HotelOrder" useGeneratedKeys="true" keyProperty="orderId">
+        insert into hotel_order
+        <trim prefix="(" suffix=")" suffixOverrides=",">
+            <if test="orderNo != null and orderNo != ''">order_no,</if>
+            <if test="userId != null">user_id,</if>
+            <if test="typeId != null">type_id,</if>
+            <if test="roomId != null">room_id,</if>
+            <if test="checkInDate != null">check_in_date,</if>
+            <if test="checkOutDate != null">check_out_date,</if>
+            <if test="nights != null">nights,</if>
+            <if test="roomCount != null">room_count,</if>
+            <if test="guestNum != null">guest_num,</if>
+            <if test="contactName != null">contact_name,</if>
+            <if test="contactPhone != null">contact_phone,</if>
+            <if test="totalAmount != null">total_amount,</if>
+            <if test="payAmount != null">pay_amount,</if>
+            <if test="payStatus != null">pay_status,</if>
+            <if test="orderStatus != null">order_status,</if>
+            <if test="createBy != null">create_by,</if>
+            <if test="remark != null">remark,</if>
+            create_time
+        </trim>
+        <trim prefix="values (" suffix=")" suffixOverrides=",">
+            <if test="orderNo != null and orderNo != ''">#{orderNo},</if>
+            <if test="userId != null">#{userId},</if>
+            <if test="typeId != null">#{typeId},</if>
+            <if test="roomId != null">#{roomId},</if>
+            <if test="checkInDate != null">#{checkInDate},</if>
+            <if test="checkOutDate != null">#{checkOutDate},</if>
+            <if test="nights != null">#{nights},</if>
+            <if test="roomCount != null">#{roomCount},</if>
+            <if test="guestNum != null">#{guestNum},</if>
+            <if test="contactName != null">#{contactName},</if>
+            <if test="contactPhone != null">#{contactPhone},</if>
+            <if test="totalAmount != null">#{totalAmount},</if>
+            <if test="payAmount != null">#{payAmount},</if>
+            <if test="payStatus != null">#{payStatus},</if>
+            <if test="orderStatus != null">#{orderStatus},</if>
+            <if test="createBy != null">#{createBy},</if>
+            <if test="remark != null">#{remark},</if>
+            sysdate()
+        </trim>
+    </insert>
+
+    <update id="updateOrder" parameterType="com.ruoyi.system.hotel.domain.HotelOrder">
+        update hotel_order
+        <set>
+            <if test="roomId != null">room_id = #{roomId},</if>
+            <if test="checkInDate != null">check_in_date = #{checkInDate},</if>
+            <if test="checkOutDate != null">check_out_date = #{checkOutDate},</if>
+            <if test="nights != null">nights = #{nights},</if>
+            <if test="roomCount != null">room_count = #{roomCount},</if>
+            <if test="guestNum != null">guest_num = #{guestNum},</if>
+            <if test="contactName != null">contact_name = #{contactName},</if>
+            <if test="contactPhone != null">contact_phone = #{contactPhone},</if>
+            <if test="totalAmount != null">total_amount = #{totalAmount},</if>
+            <if test="payAmount != null">pay_amount = #{payAmount},</if>
+            <if test="payStatus != null">pay_status = #{payStatus},</if>
+            <if test="orderStatus != null">order_status = #{orderStatus},</if>
+            <if test="payType != null">pay_type = #{payType},</if>
+            <if test="payTime != null">pay_time = #{payTime},</if>
+            <if test="tradeNo != null">trade_no = #{tradeNo},</if>
+            <if test="cancelTime != null">cancel_time = #{cancelTime},</if>
+            <if test="cancelReason != null">cancel_reason = #{cancelReason},</if>
+            <if test="updateBy != null">update_by = #{updateBy},</if>
+            <if test="remark != null">remark = #{remark},</if>
+            update_time = sysdate()
+        </set>
+        where order_id = #{orderId}
+    </update>
+
+    <update id="updateOrderStatus">
+        update hotel_order set order_status = #{orderStatus}, update_time = sysdate() where order_id = #{orderId}
+    </update>
+
+    <update id="markPaid">
+        update hotel_order
+        set pay_status = '1', order_status = '1', pay_type = #{payType}, trade_no = #{tradeNo},
+            pay_amount = #{payAmount}, pay_time = #{payTime}, update_time = sysdate()
+        where order_id = #{orderId} and pay_status = '0'
+    </update>
+
+    <select id="countBookedRooms" resultType="int">
+        select ifnull(sum(room_count), 0)
+        from hotel_order
+        where del_flag = '0' and pay_status = '1' and order_status in ('1', '2')
+          and type_id = #{typeId}
+          and check_in_date &lt; #{checkOutDate}
+          and check_out_date &gt; #{checkInDate}
+    </select>
+
+    <select id="selectTimeoutOrders" parameterType="java.util.Date"
+            resultType="com.ruoyi.system.hotel.domain.HotelOrder">
+        select order_id, order_no, user_id, type_id, order_status, pay_status, create_time
+        from hotel_order
+        where del_flag = '0' and pay_status = '0' and order_status = '0' and create_time &lt; #{deadline}
+    </select>
+
+    <select id="selectRevenueReport" resultType="java.util.LinkedHashMap">
+        select date_format(pay_time, '%Y-%m-%d') as statDate,
+               count(1) as orderCount,
+               ifnull(sum(room_count * nights), 0) as roomNights,
+               ifnull(sum(pay_amount), 0) as amount
+        from hotel_order
+        where del_flag = '0' and pay_status = '1'
+          and pay_time &gt;= concat(#{begin}, ' 00:00:00')
+          and pay_time &lt; date_add(#{end}, interval 1 day)
+        group by date_format(pay_time, '%Y-%m-%d')
+        order by statDate
+    </select>
+
+</mapper>

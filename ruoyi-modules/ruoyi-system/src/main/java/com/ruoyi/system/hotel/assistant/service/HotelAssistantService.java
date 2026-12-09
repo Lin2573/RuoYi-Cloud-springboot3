@@ -1,0 +1,763 @@
+package com.ruoyi.system.hotel.assistant.service;
+
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+
+import com.alibaba.fastjson2.JSON;
+import com.alibaba.fastjson2.JSONArray;
+import com.alibaba.fastjson2.JSONObject;
+import com.ruoyi.common.core.exception.ServiceException;
+import com.ruoyi.common.redis.service.RedisService;
+import com.ruoyi.common.security.utils.SecurityUtils;
+import com.ruoyi.system.hotel.assistant.config.HotelAiProperties;
+import com.ruoyi.system.hotel.assistant.domain.AssistantChatForm;
+import com.ruoyi.system.hotel.assistant.domain.AssistantMessage;
+import com.ruoyi.system.hotel.assistant.domain.AssistantReplyVo;
+import com.ruoyi.system.hotel.assistant.domain.AssistantSession;
+import com.ruoyi.system.hotel.domain.HotelFaq;
+import com.ruoyi.system.hotel.domain.vo.HotelAvailabilityVo;
+import com.ruoyi.system.hotel.service.HotelFaqService;
+import com.ruoyi.system.hotel.service.HotelOrderService;
+import com.ruoyi.system.hotel.util.HotelUtils;
+
+/**
+ * 酒店智能助手编排服务
+ *
+ * <p>一次对话的判定顺序（越靠前越省钱）：</p>
+ * <ol>
+ *   <li>规则直答：FAQ 关键词、带明确日期的房态查询、前台“房态/待入住”，命中即 0 token</li>
+ *   <li>答案缓存：同角色+同用户+同问题 60 秒内复用上次答案</li>
+ *   <li>大模型：按角色裁剪后的 3 个工具，最多 2 轮工具调用</li>
+ * </ol>
+ *
+ * <p>省钱设计：system prompt 与 tools 完全静态（不含日期等变量），动态信息放 user 消息，
+ * 这样同一角色的请求前缀保持一致，能吃满 DeepSeek 的 prefix cache 折扣。</p>
+ */
+@Service
+public class HotelAssistantService
+{
+    private static final Logger log = LoggerFactory.getLogger(HotelAssistantService.class);
+
+    /** 政策类关键词，命中即直接返回 FAQ 答案，不消耗 token */
+    private static final List<String> POLICY_KEYWORDS = Arrays.asList(
+            "早餐", "押金", "宠物", "停车", "发票", "加床", "儿童", "wifi", "WiFi", "WIFI",
+            "入住时间", "退房时间", "取消", "退款", "洗漱", "空调", "行李");
+
+    private static final Pattern P_ISO = Pattern.compile("(20\\d{2})[-/年](\\d{1,2})[-/月](\\d{1,2})[日号]?");
+    private static final Pattern P_MD = Pattern.compile("(\\d{1,2})[-/月](\\d{1,2})[日号]?");
+
+    private static final String SYSTEM_GUEST = "你是酒店住客助手。"
+            + "规则：1.房型余量、房价、订单状态必须调用工具查询，不得编造数字；2.政策问题调用政策检索，只依据返回内容回答，检索不到就说没有该规定；"
+            + "3.回答不超过80字，先给结论，必要时附一条建议；4.不透露营收、成本、其他客人的信息；"
+            + "5.涉及改单、取消、退款等操作，引导用户到订单页办理或联系前台。";
+
+    private static final String SYSTEM_RECEPTION = "你是酒店前台助手。"
+            + "规则：1.房态、待入住订单必须调用工具查询，不得编造；2.不提供定价策略、营收分析、成本数据；"
+            + "3.回答不超过80字，多条信息用短列表；4.涉及办理入住、换房、退房等动作，提示到对应页面操作；"
+            + "5.客人隐私只回必要字段。";
+
+    private static final String SYSTEM_ADMIN = "你是酒店经营分析助手。"
+            + "规则：1.营收、入住率、房价必须调用工具查询，不得估算；2.给出可执行的调价建议并说明依据（供需、入住率、竞品价位缺省不臆测）；"
+            + "3.建议控制在3条以内、每条一句话；4.结尾提示“建议仅供参考，正式调价请在房价策略页人工确认”；5.不输出客人个人信息。";
+
+    private static final String TOOL_GUEST = "["
+            + "{\"type\":\"function\",\"function\":{\"name\":\"query_room_availability\",\"description\":\"查询指定日期各房型剩余间数与均价\","
+            + "\"parameters\":{\"type\":\"object\",\"properties\":{"
+            + "\"checkInDate\":{\"type\":\"string\",\"description\":\"入住日期 yyyy-MM-dd\"},"
+            + "\"checkOutDate\":{\"type\":\"string\",\"description\":\"离店日期 yyyy-MM-dd\"}},"
+            + "\"required\":[\"checkInDate\",\"checkOutDate\"]}}},"
+            + "{\"type\":\"function\",\"function\":{\"name\":\"query_my_orders\",\"description\":\"查询当前住客本人的订单\","
+            + "\"parameters\":{\"type\":\"object\",\"properties\":{"
+            + "\"orderStatus\":{\"type\":\"string\",\"description\":\"可选：0待支付 1待入住 2已入住 3已退房 4已取消\"}}}}}," 
+            + "{\"type\":\"function\",\"function\":{\"name\":\"search_hotel_policy\",\"description\":\"检索酒店政策问答（早餐、押金、退房、宠物、停车等）\","
+            + "\"parameters\":{\"type\":\"object\",\"properties\":{"
+            + "\"keyword\":{\"type\":\"string\",\"description\":\"关键词，如 早餐 / 押金 / 退房\"}},"
+            + "\"required\":[\"keyword\"]}}}"
+            + "]";
+
+    private static final String TOOL_RECEPTION = "["
+            + "{\"type\":\"function\",\"function\":{\"name\":\"query_room_status_board\",\"description\":\"当前房态总览：空闲/在住/待清扫/维修间数与房号\","
+            + "\"parameters\":{\"type\":\"object\",\"properties\":{}}}},"
+            + "{\"type\":\"function\",\"function\":{\"name\":\"query_pending_checkin_orders\",\"description\":\"待入住订单列表\","
+            + "\"parameters\":{\"type\":\"object\",\"properties\":{"
+            + "\"date\":{\"type\":\"string\",\"description\":\"可选，入住日期 yyyy-MM-dd，不传表示全部待入住\"}}}}},"
+            + "{\"type\":\"function\",\"function\":{\"name\":\"query_room_availability\",\"description\":\"查询指定日期各房型剩余间数\","
+            + "\"parameters\":{\"type\":\"object\",\"properties\":{"
+            + "\"checkInDate\":{\"type\":\"string\"},\"checkOutDate\":{\"type\":\"string\"}},"
+            + "\"required\":[\"checkInDate\",\"checkOutDate\"]}}}"
+            + "]";
+
+    private static final String TOOL_ADMIN = "["
+            + "{\"type\":\"function\",\"function\":{\"name\":\"query_business_overview\",\"description\":\"查询区间营收、订单数、间夜与入住率\","
+            + "\"parameters\":{\"type\":\"object\",\"properties\":{"
+            + "\"begin\":{\"type\":\"string\",\"description\":\"开始日期 yyyy-MM-dd\"},"
+            + "\"end\":{\"type\":\"string\",\"description\":\"结束日期 yyyy-MM-dd\"}},"
+            + "\"required\":[\"begin\",\"end\"]}}},"
+            + "{\"type\":\"function\",\"function\":{\"name\":\"query_price_setting\",\"description\":\"查询各房型基准价与在用的房价策略\","
+            + "\"parameters\":{\"type\":\"object\",\"properties\":{}}}},"
+            + "{\"type\":\"function\",\"function\":{\"name\":\"query_room_availability\",\"description\":\"查询指定日期各房型剩余间数，用于判断未来供需\","
+            + "\"parameters\":{\"type\":\"object\",\"properties\":{"
+            + "\"checkInDate\":{\"type\":\"string\"},\"checkOutDate\":{\"type\":\"string\"}},"
+            + "\"required\":[\"checkInDate\",\"checkOutDate\"]}}}"
+            + "]";
+
+    private static final JSONArray TOOLS_GUEST = JSON.parseArray(TOOL_GUEST);
+    private static final JSONArray TOOLS_RECEPTION = JSON.parseArray(TOOL_RECEPTION);
+    private static final JSONArray TOOLS_ADMIN = JSON.parseArray(TOOL_ADMIN);
+
+    @Autowired
+    private HotelAiProperties props;
+
+    @Autowired
+    private DeepSeekClient aiClient;
+
+    @Autowired
+    private HotelAssistantToolService toolService;
+
+    @Autowired
+    private HotelFaqService faqService;
+
+    @Autowired
+    private HotelOrderService orderService;
+
+    @Autowired
+    private RedisService redisService;
+
+    // ================================================================== 对外入口
+
+    /**
+     * 处理一次提问
+     */
+    public AssistantReplyVo chat(AssistantChatForm form)
+    {
+        String role = currentRole();
+        String message = normalize(form.getMessage());
+        Long userId = SecurityUtils.getUserId();
+        String sessionId = isBlank(form.getSessionId()) ? newId() : form.getSessionId().trim();
+
+        AssistantSession session = loadSession(userId, sessionId, role);
+
+        // 1. 规则直答（0 token）
+        String rule = ruleReply(role, message, session);
+        if (rule != null)
+        {
+            saveTurn(userId, session, message, rule);
+            return new AssistantReplyVo(sessionId, rule, "rule", Collections.<String>emptyList());
+        }
+
+        // 2. 答案缓存
+        String cacheKey = answerCacheKey(role, userId, message, session);
+        if (props.getAnswerCacheSeconds() > 0)
+        {
+            String cached = redisService.getCacheObject(cacheKey);
+            if (!isBlank(cached))
+            {
+                saveTurn(userId, session, message, cached);
+                return new AssistantReplyVo(sessionId, cached, "cache", Collections.<String>emptyList());
+            }
+        }
+
+        // 3. 模型
+        if (!props.isEnabled() || !props.configured())
+        {
+            String tip = notConfiguredText();
+            saveTurn(userId, session, message, tip);
+            return new AssistantReplyVo(sessionId, tip, "fallback", Collections.<String>emptyList());
+        }
+        if (overBudget())
+        {
+            String tip = "今天的智能助手调用额度已用完，明天自动恢复。你可以直接问房态、房价或订单，或联系前台协助。";
+            saveTurn(userId, session, message, tip);
+            return new AssistantReplyVo(sessionId, tip, "fallback", Collections.<String>emptyList());
+        }
+
+        List<String> used = new ArrayList<>();
+        String answer;
+        try
+        {
+            answer = askModel(role, session, message, userId, used);
+        }
+        catch (ServiceException e)
+        {
+            log.warn("酒店助手模型调用失败：{}", e.getMessage());
+            answer = "抱歉，" + e.getMessage() + "。你可以稍后再试，或直接联系前台。";
+        }
+
+        saveTurn(userId, session, message, answer);
+        if (props.getAnswerCacheSeconds() > 0 && !answer.startsWith("抱歉，"))
+        {
+            redisService.setCacheObject(cacheKey, answer, (long) props.getAnswerCacheSeconds(), TimeUnit.SECONDS);
+        }
+        return new AssistantReplyVo(sessionId, answer, "ai", used);
+    }
+
+    /**
+     * 进入页面时的推荐提问，按角色给 3 条
+     */
+    public List<String> suggestions()
+    {
+        String role = currentRole();
+        LocalDate d = LocalDate.now().plusDays(3);
+        String md = d.getMonthValue() + "月" + d.getDayOfMonth() + "日";
+        if ("reception".equals(role))
+        {
+            return Arrays.asList("现在还剩几间空房？", "今天有哪些待入住订单？", "哪几间房待清扫？");
+        }
+        if ("admin".equals(role))
+        {
+            return Arrays.asList("帮我分析下周的调价策略", "最近7天的入住率和营收怎么样？", "周末房价要不要上调？");
+        }
+        return Arrays.asList(md + "住一晚还有哪些房型？", "推荐一个适合两个人住的房型", "我的订单现在是什么状态？");
+    }
+
+    /**
+     * 今日 token 用量，便于控制成本
+     */
+    public Map<String, Object> usage()
+    {
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("date", LocalDate.now().format(HotelUtils.DATE_FMT));
+        map.put("tokens", aiClient.todayTokens());
+        map.put("budget", aiClient.dailyBudget());
+        map.put("model", props.getModel());
+        map.put("configured", props.configured());
+        return map;
+    }
+
+    /**
+     * 清空会话（前端“新对话”按钮）
+     */
+    public void reset(String sessionId)
+    {
+        if (isBlank(sessionId))
+        {
+            return;
+        }
+        redisService.deleteObject(sessionKey(SecurityUtils.getUserId(), sessionId));
+    }
+
+    // ================================================================== 规则直答
+
+    private String ruleReply(String role, String message, AssistantSession session)
+    {
+        if ("reception".equals(role))
+        {
+            return receptionRule(message);
+        }
+        if ("admin".equals(role))
+        {
+            // 经营分析必须由模型完成，这里不拦截
+            return null;
+        }
+        return guestRule(message, session);
+    }
+
+    private String guestRule(String message, AssistantSession session)
+    {
+        // 政策问题：短句 + 命中关键词，直接给答案
+        if (message.length() <= 24)
+        {
+            for (String kw : POLICY_KEYWORDS)
+            {
+                if (message.contains(kw))
+                {
+                    List<HotelFaq> list = faqService.search(kw);
+                    if (list != null && !list.isEmpty())
+                    {
+                        HotelFaq f = list.get(0);
+                        if (!isBlank(f.getAnswer()))
+                        {
+                            return f.getAnswer().trim();
+                        }
+                    }
+                }
+            }
+        }
+
+        // 房态问题：必须带明确日期才走规则，避免猜错日期
+        if (message.contains("房") && (message.contains("空") || message.contains("剩") || message.contains("可订")
+                || message.contains("有没有") || message.contains("有哪些") || message.contains("多少钱")
+                || message.contains("价格")))
+        {
+            List<LocalDate> dates = extractDates(message);
+            if (dates.size() >= 1)
+            {
+                LocalDate in = dates.get(0);
+                LocalDate out = dates.size() > 1 ? dates.get(1) : in.plusDays(1);
+                if (!out.isAfter(in))
+                {
+                    out = in.plusDays(1);
+                }
+                if (!in.isBefore(LocalDate.now()))
+                {
+                    String text = quickAvailability(in, out);
+                    if (text != null)
+                    {
+                        session.setCheckInDate(in.format(HotelUtils.DATE_FMT));
+                        session.setCheckOutDate(out.format(HotelUtils.DATE_FMT));
+                        return text;
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    private String receptionRule(String message)
+    {
+        if (message.contains("待入住") || message.contains("待办入住") || message.contains("预抵"))
+        {
+            return toolService.execute("reception", "query_pending_checkin_orders", new JSONObject(), null, new AssistantSession());
+        }
+        if (message.contains("房态") || message.contains("空房") || message.contains("还剩几间")
+                || message.contains("空闲") || message.contains("待清扫") || message.contains("清扫"))
+        {
+            return toolService.execute("reception", "query_room_status_board", new JSONObject(), null, new AssistantSession());
+        }
+        return null;
+    }
+
+    /**
+     * 规则直答用的房态文案，比工具返回更口语化
+     */
+    private String quickAvailability(LocalDate in, LocalDate out)
+    {
+        List<HotelAvailabilityVo> list;
+        try
+        {
+            list = orderService.availability(HotelUtils.toSqlDate(in), HotelUtils.toSqlDate(out));
+        }
+        catch (Exception e)
+        {
+            log.warn("规则查询房态失败：{}", e.getMessage());
+            return null;
+        }
+        if (list == null)
+        {
+            return null;
+        }
+        int nights = (int) (out.toEpochDay() - in.toEpochDay());
+        StringBuilder sb = new StringBuilder();
+        sb.append(in.getMonthValue()).append("月").append(in.getDayOfMonth()).append("日入住、")
+                .append(out.getMonthValue()).append("月").append(out.getDayOfMonth()).append("日离店（")
+                .append(nights).append("晚）：");
+        int shown = 0;
+        for (HotelAvailabilityVo vo : list)
+        {
+            if (vo.getAvailableRooms() != null && vo.getAvailableRooms() > 0)
+            {
+                if (shown > 0)
+                {
+                    sb.append("、");
+                }
+                sb.append(vo.getTypeName()).append("剩").append(vo.getAvailableRooms()).append("间（")
+                        .append(vo.getAvgNightlyPrice() == null ? "-" : vo.getAvgNightlyPrice().setScale(0, java.math.RoundingMode.HALF_UP))
+                        .append("元/晚，可住").append(vo.getMaxOccupancy()).append("人）");
+                shown++;
+                if (shown >= 5)
+                {
+                    break;
+                }
+            }
+        }
+        if (shown == 0)
+        {
+            return "这几天所有房型都已订满，可以换个日期试试，或联系前台候补。";
+        }
+        sb.append("。如需预订，可在「房型预订」页选择日期下单。");
+        return sb.toString();
+    }
+
+    // ================================================================== 模型调用
+
+    private String askModel(String role, AssistantSession session, String message, Long userId, List<String> usedTools)
+    {
+        JSONArray tools = toolsFor(role);
+        String model = "admin".equals(role) ? props.getModelAdmin() : props.getModel();
+
+        List<JSONObject> messages = new ArrayList<>();
+        messages.add(msg("system", systemPrompt(role)));
+        List<AssistantMessage> history = session.getHistory();
+        if (history != null)
+        {
+            for (AssistantMessage m : history)
+            {
+                if (!isBlank(m.getContent()))
+                {
+                    messages.add(msg(m.getRole(), m.getContent()));
+                }
+            }
+        }
+        messages.add(msg("user", userPrompt(session, message)));
+
+        int maxRounds = Math.max(1, props.getMaxToolRounds());
+        for (int round = 0; round <= maxRounds; round++)
+        {
+            boolean lastRound = round == maxRounds;
+            JSONObject resp = post(model, messages, lastRound ? null : tools);
+            JSONObject choice = firstChoice(resp);
+            if (choice == null || choice.getJSONObject("message") == null)
+            {
+                return "我暂时没有查到相关信息，建议联系前台确认。";
+            }
+            JSONObject answerObj = choice.getJSONObject("message");
+            JSONArray toolCalls = answerObj.getJSONArray("tool_calls");
+            if (toolCalls == null || toolCalls.isEmpty())
+            {
+                String content = answerObj.getString("content");
+                if (!isBlank(content))
+                {
+                    return content.trim();
+                }
+                if ("length".equals(choice.getString("finish_reason")))
+                {
+                    return "回答被长度限制截断了，可以问得更具体一点（比如指定某一天、某个房型），我再答一次。";
+                }
+                return "我暂时没有查到相关信息，建议联系前台确认。";
+            }
+
+            // 回写 assistant 的 tool_calls，DeepSeek 要求原样带回
+            JSONObject assistantMsg = new JSONObject();
+            assistantMsg.put("role", "assistant");
+            assistantMsg.put("content", isBlank(choice.getString("content")) ? "" : choice.getString("content"));
+            assistantMsg.put("tool_calls", toolCalls);
+            messages.add(assistantMsg);
+
+            for (int i = 0; i < toolCalls.size(); i++)
+            {
+                JSONObject call = toolCalls.getJSONObject(i);
+                JSONObject fn = call.getJSONObject("function");
+                String name = fn == null ? null : fn.getString("name");
+                JSONObject args = parseArgs(fn == null ? null : fn.getString("arguments"));
+                String result = toolService.execute(role, name, args, userId, session);
+
+                if (name != null && !usedTools.contains(name))
+                {
+                    usedTools.add(name);
+                }
+                JSONObject toolMsg = new JSONObject();
+                toolMsg.put("role", "tool");
+                toolMsg.put("tool_call_id", call.getString("id"));
+                toolMsg.put("content", result);
+                messages.add(toolMsg);
+            }
+        }
+        return "这个问题需要更多信息才能判断，可以补充日期或具体需求再问我。";
+    }
+
+    private JSONObject post(String model, List<JSONObject> messages, JSONArray tools)
+    {
+        return aiClient.chat(model, messages, tools, props.getMaxTokens(), props.getTemperature());
+    }
+
+    /**
+     * 取 choices[0]，保留 finish_reason 用于判断是否被 max_tokens 截断
+     */
+    private JSONObject firstChoice(JSONObject resp)
+    {
+        return aiClient.firstChoice(resp);
+    }
+
+    private String systemPrompt(String role)
+    {
+        if ("reception".equals(role))
+        {
+            return SYSTEM_RECEPTION;
+        }
+        if ("admin".equals(role))
+        {
+            return SYSTEM_ADMIN;
+        }
+        return SYSTEM_GUEST;
+    }
+
+    private JSONArray toolsFor(String role)
+    {
+        if ("reception".equals(role))
+        {
+            return TOOLS_RECEPTION;
+        }
+        if ("admin".equals(role))
+        {
+            return TOOLS_ADMIN;
+        }
+        return TOOLS_GUEST;
+    }
+
+    /**
+     * 动态信息全部塞进 user 消息，保证 system+tools 前缀稳定，命中 prefix cache
+     */
+    private String userPrompt(AssistantSession session, String message)
+    {
+        StringBuilder sb = new StringBuilder();
+        sb.append("今天 ").append(LocalDate.now().format(HotelUtils.DATE_FMT)).append("。");
+        if (!isBlank(session.getCheckInDate()))
+        {
+            sb.append("已知入住").append(session.getCheckInDate())
+                    .append(" 离店").append(isBlank(session.getCheckOutDate()) ? "-" : session.getCheckOutDate()).append("。");
+        }
+        sb.append("问题：").append(message);
+        return sb.toString();
+    }
+
+    private JSONObject msg(String role, String content)
+    {
+        JSONObject o = new JSONObject();
+        o.put("role", role);
+        o.put("content", content);
+        return o;
+    }
+
+    private JSONObject parseArgs(String raw)
+    {
+        if (isBlank(raw))
+        {
+            return new JSONObject();
+        }
+        try
+        {
+            JSONObject o = JSON.parseObject(raw);
+            return o == null ? new JSONObject() : o;
+        }
+        catch (Exception e)
+        {
+            return new JSONObject();
+        }
+    }
+
+    // ================================================================== 角色与角色判定
+
+    private String currentRole()
+    {
+        Set<String> roles;
+        try
+        {
+            roles = SecurityUtils.getLoginUser().getRoles();
+        }
+        catch (Exception e)
+        {
+            return "guest";
+        }
+        if (roles == null)
+        {
+            return "guest";
+        }
+        if (roles.contains("admin") || roles.contains("hotel_admin"))
+        {
+            return "admin";
+        }
+        if (roles.contains("reception"))
+        {
+            return "reception";
+        }
+        return "guest";
+    }
+
+    // ================================================================== 会话存取
+
+    private AssistantSession loadSession(Long userId, String sessionId, String role)
+    {
+        String key = sessionKey(userId, sessionId);
+        String json = safeGetString(key);
+        AssistantSession session = null;
+        if (!isBlank(json))
+        {
+            try
+            {
+                session = JSON.parseObject(json, AssistantSession.class);
+            }
+            catch (Exception e)
+            {
+                log.warn("会话反序列化失败，重建会话：{}", e.getMessage());
+            }
+        }
+        if (session == null)
+        {
+            session = new AssistantSession();
+            session.setSessionId(sessionId);
+            session.setRole(role);
+            session.setHistory(new ArrayList<AssistantMessage>());
+        }
+        if (!role.equals(session.getRole()))
+        {
+            // 角色切换（换账号/换身份）时丢弃旧上下文，避免权限串味
+            session.setRole(role);
+            session.setHistory(new ArrayList<AssistantMessage>());
+            session.setCheckInDate(null);
+            session.setCheckOutDate(null);
+        }
+        return session;
+    }
+
+    private void saveTurn(Long userId, AssistantSession session, String question, String answer)
+    {
+        List<AssistantMessage> history = session.getHistory();
+        if (history == null)
+        {
+            history = new ArrayList<>();
+            session.setHistory(history);
+        }
+        history.add(new AssistantMessage("user", question));
+        history.add(new AssistantMessage("assistant", answer));
+        int keep = Math.max(2, props.getHistoryLimit());
+        while (history.size() > keep)
+        {
+            history.remove(0);
+        }
+        session.setUpdateTime(System.currentTimeMillis());
+        try
+        {
+            redisService.setCacheObject(sessionKey(userId, session.getSessionId()), JSON.toJSONString(session),
+                    (long) Math.max(5, props.getSessionTimeoutMinutes()), TimeUnit.MINUTES);
+        }
+        catch (Exception e)
+        {
+            log.warn("保存助手会话失败：{}", e.getMessage());
+        }
+    }
+
+    private String sessionKey(Long userId, String sessionId)
+    {
+        return "hotel:ai:session:" + userId + ":" + sessionId;
+    }
+
+    private String answerCacheKey(String role, Long userId, String message, AssistantSession session)
+    {
+        String raw = role + "|" + userId + "|" + message + "|" + nvl(session.getCheckInDate()) + "|" + nvl(session.getCheckOutDate());
+        return "hotel:ai:ans:" + Integer.toHexString(raw.hashCode());
+    }
+
+    // ================================================================== token 计量
+
+    private boolean overBudget()
+    {
+        return aiClient.overBudget();
+    }
+
+    private String safeGetString(String key)
+    {
+        try
+        {
+            return redisService.getCacheObject(key);
+        }
+        catch (Exception e)
+        {
+            log.debug("读取缓存失败：{}", e.getMessage());
+            return null;
+        }
+    }
+
+    // ================================================================== 杂项
+
+    private String notConfiguredText()
+    {
+        return "智能助手还没配置 DeepSeek API Key，暂时只能回答固定政策问题。"
+                + "请在配置项 hotel.ai.api-key 中填入密钥（或设置环境变量 HOTEL_AI_API_KEY）后重启服务。";
+    }
+
+    private List<LocalDate> extractDates(String message)
+    {
+        List<LocalDate> result = new ArrayList<>();
+        String rest = message;
+
+        Matcher m = P_ISO.matcher(rest);
+        while (m.find())
+        {
+            try
+            {
+                result.add(LocalDate.of(Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)), Integer.parseInt(m.group(3))));
+            }
+            catch (Exception ignored)
+            {
+                // 非法日期忽略
+            }
+        }
+        rest = m.replaceAll(" ");
+
+        LocalDate today = LocalDate.now();
+        if (rest.contains("大后天"))
+        {
+            result.add(today.plusDays(3));
+            rest = rest.replace("大后天", " ");
+        }
+        if (rest.contains("后天"))
+        {
+            result.add(today.plusDays(2));
+            rest = rest.replace("后天", " ");
+        }
+        if (rest.contains("明天") || rest.contains("明晚"))
+        {
+            result.add(today.plusDays(1));
+            rest = rest.replace("明天", " ").replace("明晚", " ");
+        }
+        if (rest.contains("今天") || rest.contains("今晚"))
+        {
+            result.add(today);
+            rest = rest.replace("今天", " ").replace("今晚", " ");
+        }
+
+        Matcher m2 = P_MD.matcher(rest);
+        while (m2.find())
+        {
+            int month = Integer.parseInt(m2.group(1));
+            int day = Integer.parseInt(m2.group(2));
+            if (month >= 1 && month <= 12 && day >= 1 && day <= 31)
+            {
+                try
+                {
+                    result.add(LocalDate.of(today.getYear(), month, day));
+                }
+                catch (Exception ignored)
+                {
+                    // 忽略
+                }
+            }
+        }
+        return result;
+    }
+
+    private String normalize(String message)
+    {
+        if (message == null)
+        {
+            throw new ServiceException("请输入要咨询的内容");
+        }
+        String m = message.trim();
+        if (m.isEmpty())
+        {
+            throw new ServiceException("请输入要咨询的内容");
+        }
+        // 超长内容直接截断，避免一次请求烧掉大量 token
+        return m.length() > 200 ? m.substring(0, 200) : m;
+    }
+
+    private String newId()
+    {
+        return UUID.randomUUID().toString().replace("-", "");
+    }
+
+    private boolean isBlank(String s)
+    {
+        return s == null || s.trim().isEmpty();
+    }
+
+    private String nvl(String s)
+    {
+        return s == null ? "" : s;
+    }
+}

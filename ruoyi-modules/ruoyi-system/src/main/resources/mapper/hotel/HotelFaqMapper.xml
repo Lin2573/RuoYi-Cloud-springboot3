@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.system.hotel.mapper.HotelFaqMapper">
+
+    <sql id="selectFaqVo">
+        select faq_id, category, question, answer, keywords, sort, status, del_flag,
+               create_by, create_time, update_by, update_time, remark
+        from hotel_faq
+    </sql>
+
+    <select id="selectFaqList" parameterType="com.ruoyi.system.hotel.domain.HotelFaq"
+            resultType="com.ruoyi.system.hotel.domain.HotelFaq">
+        <include refid="selectFaqVo"/>
+        <where>
+            del_flag = '0'
+            <if test="category != null and category != ''"> and category = #{category}</if>
+            <if test="status != null and status != ''"> and status = #{status}</if>
+            <if test="question != null and question != ''">
+                and (question like concat('%', #{question}, '%')
+                     or keywords like concat('%', #{question}, '%')
+                     or answer like concat('%', #{question}, '%'))
+            </if>
+        </where>
+        order by sort, faq_id
+    </select>
+
+    <select id="selectFaqById" parameterType="Long" resultType="com.ruoyi.system.hotel.domain.HotelFaq">
+        <include refid="selectFaqVo"/>
+        where faq_id = #{faqId} and del_flag = '0'
+    </select>
+
+    <insert id="insertFaq" parameterType="com.ruoyi.system.hotel.domain.HotelFaq"
+            useGeneratedKeys="true" keyProperty="faqId">
+        insert into hotel_faq
+        <trim prefix="(" suffix=")" suffixOverrides=",">
+            <if test="category != null">category,</if>
+            <if test="question != null">question,</if>
+            <if test="answer != null">answer,</if>
+            <if test="keywords != null">keywords,</if>
+            <if test="sort != null">sort,</if>
+            <if test="status != null">status,</if>
+            <if test="createBy != null">create_by,</if>
+            <if test="remark != null">remark,</if>
+            create_time
+        </trim>
+        <trim prefix="values (" suffix=")" suffixOverrides=",">
+            <if test="category != null">#{category},</if>
+            <if test="question != null">#{question},</if>
+            <if test="answer != null">#{answer},</if>
+            <if test="keywords != null">#{keywords},</if>
+            <if test="sort != null">#{sort},</if>
+            <if test="status != null">#{status},</if>
+            <if test="createBy != null">#{createBy},</if>
+            <if test="remark != null">#{remark},</if>
+            sysdate()
+        </trim>
+    </insert>
+
+    <update id="updateFaq" parameterType="com.ruoyi.system.hotel.domain.HotelFaq">
+        update hotel_faq
+        <set>
+            <if test="category != null">category = #{category},</if>
+            <if test="question != null">question = #{question},</if>
+            <if test="answer != null">answer = #{answer},</if>
+            <if test="keywords != null">keywords = #{keywords},</if>
+            <if test="sort != null">sort = #{sort},</if>
+            <if test="status != null">status = #{status},</if>
+            <if test="updateBy != null">update_by = #{updateBy},</if>
+            <if test="remark != null">remark = #{remark},</if>
+            update_time = sysdate()
+        </set>
+        where faq_id = #{faqId}
+    </update>
+
+    <update id="deleteFaqByIds" parameterType="Long">
+        update hotel_faq set del_flag = '2', update_time = sysdate() where faq_id in
+        <foreach collection="array" item="faqId" open="(" separator="," close=")">
+            #{faqId}
+        </foreach>
+    </update>
+
+</mapper>

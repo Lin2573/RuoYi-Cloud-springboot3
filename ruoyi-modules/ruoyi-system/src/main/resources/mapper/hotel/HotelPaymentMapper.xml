@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.system.hotel.mapper.HotelPaymentMapper">
+
+    <insert id="insertPayment" parameterType="com.ruoyi.system.hotel.domain.HotelPayment"
+            useGeneratedKeys="true" keyProperty="paymentId">
+        insert into hotel_payment (pay_no, order_id, order_no, pay_type, amount, status, trade_no,
+                                   pay_time, notify_content, create_time, update_time)
+        values (#{payNo}, #{orderId}, #{orderNo}, #{payType}, #{amount}, #{status}, #{tradeNo},
+                #{payTime}, #{notifyContent}, sysdate(), sysdate())
+    </insert>
+
+    <select id="selectPaymentByPayNo" parameterType="String"
+            resultType="com.ruoyi.system.hotel.domain.HotelPayment">
+        select payment_id, pay_no, order_id, order_no, pay_type, amount, status, trade_no, pay_time,
+               notify_content, create_time, update_time
+        from hotel_payment
+        where pay_no = #{payNo}
+        limit 1
+    </select>
+
+    <select id="selectPaymentByOrderId" parameterType="Long"
+            resultType="com.ruoyi.system.hotel.domain.HotelPayment">
+        select payment_id, pay_no, order_id, order_no, pay_type, amount, status, trade_no, pay_time,
+               notify_content, create_time, update_time
+        from hotel_payment
+        where order_id = #{orderId}
+        order by payment_id desc
+        limit 1
+    </select>
+
+    <update id="updatePayment" parameterType="com.ruoyi.system.hotel.domain.HotelPayment">
+        update hotel_payment
+        <set>
+            <if test="status != null">status = #{status},</if>
+            <if test="tradeNo != null">trade_no = #{tradeNo},</if>
+            <if test="payTime != null">pay_time = #{payTime},</if>
+            <if test="notifyContent != null">notify_content = #{notifyContent},</if>
+            update_time = sysdate()
+        </set>
+        where payment_id = #{paymentId}
+    </update>
+
+</mapper>

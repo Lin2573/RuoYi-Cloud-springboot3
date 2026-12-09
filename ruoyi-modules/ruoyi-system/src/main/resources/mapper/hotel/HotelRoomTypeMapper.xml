@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.system.hotel.mapper.HotelRoomTypeMapper">
+
+    <sql id="selectRoomTypeVo">
+        select type_id, type_name, type_code, bed_type, area, max_occupancy, base_price, facilities,
+               cover_image, description, sort, status, del_flag, create_by, create_time, update_by, update_time, remark
+        from hotel_room_type
+    </sql>
+
+    <select id="selectRoomTypeList" parameterType="com.ruoyi.system.hotel.domain.HotelRoomType"
+            resultType="com.ruoyi.system.hotel.domain.HotelRoomType">
+        <include refid="selectRoomTypeVo"/>
+        <where>
+            del_flag = '0'
+            <if test="typeName != null and typeName != ''"> and type_name like concat('%', #{typeName}, '%')</if>
+            <if test="bedType != null and bedType != ''"> and bed_type = #{bedType}</if>
+            <if test="status != null and status != ''"> and status = #{status}</if>
+        </where>
+        order by sort, type_id
+    </select>
+
+    <select id="selectRoomTypeById" parameterType="Long" resultType="com.ruoyi.system.hotel.domain.HotelRoomType">
+        <include refid="selectRoomTypeVo"/>
+        where type_id = #{typeId} and del_flag = '0'
+    </select>
+
+    <select id="selectRoomTypeByName" parameterType="String" resultType="com.ruoyi.system.hotel.domain.HotelRoomType">
+        <include refid="selectRoomTypeVo"/>
+        where type_name = #{typeName} and del_flag = '0' limit 1
+    </select>
+
+    <insert id="insertRoomType" parameterType="com.ruoyi.system.hotel.domain.HotelRoomType" useGeneratedKeys="true" keyProperty="typeId">
+        insert into hotel_room_type
+        <trim prefix="(" suffix=")" suffixOverrides=",">
+            <if test="typeName != null and typeName != ''">type_name,</if>
+            <if test="typeCode != null">type_code,</if>
+            <if test="bedType != null">bed_type,</if>
+            <if test="area != null">area,</if>
+            <if test="maxOccupancy != null">max_occupancy,</if>
+            <if test="basePrice != null">base_price,</if>
+            <if test="facilities != null">facilities,</if>
+            <if test="coverImage != null">cover_image,</if>
+            <if test="description != null">description,</if>
+            <if test="sort != null">sort,</if>
+            <if test="status != null">status,</if>
+            <if test="createBy != null">create_by,</if>
+            <if test="remark != null">remark,</if>
+            create_time
+        </trim>
+        <trim prefix="values (" suffix=")" suffixOverrides=",">
+            <if test="typeName != null and typeName != ''">#{typeName},</if>
+            <if test="typeCode != null">#{typeCode},</if>
+            <if test="bedType != null">#{bedType},</if>
+            <if test="area != null">#{area},</if>
+            <if test="maxOccupancy != null">#{maxOccupancy},</if>
+            <if test="basePrice != null">#{basePrice},</if>
+            <if test="facilities != null">#{facilities},</if>
+            <if test="coverImage != null">#{coverImage},</if>
+            <if test="description != null">#{description},</if>
+            <if test="sort != null">#{sort},</if>
+            <if test="status != null">#{status},</if>
+            <if test="createBy != null">#{createBy},</if>
+            <if test="remark != null">#{remark},</if>
+            sysdate()
+        </trim>
+    </insert>
+
+    <update id="updateRoomType" parameterType="com.ruoyi.system.hotel.domain.HotelRoomType">
+        update hotel_room_type
+        <set>
+            <if test="typeName != null and typeName != ''">type_name = #{typeName},</if>
+            <if test="typeCode != null">type_code = #{typeCode},</if>
+            <if test="bedType != null">bed_type = #{bedType},</if>
+            <if test="area != null">area = #{area},</if>
+            <if test="maxOccupancy != null">max_occupancy = #{maxOccupancy},</if>
+            <if test="basePrice != null">base_price = #{basePrice},</if>
+            <if test="facilities != null">facilities = #{facilities},</if>
+            <if test="coverImage != null">cover_image = #{coverImage},</if>
+            <if test="description != null">description = #{description},</if>
+            <if test="sort != null">sort = #{sort},</if>
+            <if test="status != null">status = #{status},</if>
+            <if test="updateBy != null">update_by = #{updateBy},</if>
+            <if test="remark != null">remark = #{remark},</if>
+            update_time = sysdate()
+        </set>
+        where type_id = #{typeId}
+    </update>
+
+    <update id="deleteRoomTypeByIds" parameterType="Long">
+        update hotel_room_type set del_flag = '2' where type_id in
+        <foreach collection="array" item="typeId" open="(" separator="," close=")">
+            #{typeId}
+        </foreach>
+    </update>
+
+    <select id="countRoomByTypeId" parameterType="Long" resultType="int">
+        select count(1) from hotel_room where type_id = #{typeId} and del_flag = '0'
+    </select>
+
+</mapper>

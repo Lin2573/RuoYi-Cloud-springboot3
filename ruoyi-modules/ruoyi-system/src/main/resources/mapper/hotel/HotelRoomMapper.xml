@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.system.hotel.mapper.HotelRoomMapper">
+
+    <sql id="selectRoomVo">
+        select r.room_id, r.room_no, r.floor, r.type_id, r.status, r.del_flag,
+               r.create_by, r.create_time, r.update_by, r.update_time, r.remark,
+               t.type_name
+        from hotel_room r
+        left join hotel_room_type t on r.type_id = t.type_id
+    </sql>
+
+    <select id="selectRoomList" parameterType="com.ruoyi.system.hotel.domain.HotelRoom"
+            resultType="com.ruoyi.system.hotel.domain.HotelRoom">
+        <include refid="selectRoomVo"/>
+        <where>
+            r.del_flag = '0'
+            <if test="roomNo != null and roomNo != ''"> and r.room_no like concat('%', #{roomNo}, '%')</if>
+            <if test="floor != null"> and r.floor = #{floor}</if>
+            <if test="typeId != null"> and r.type_id = #{typeId}</if>
+            <if test="status != null and status != ''"> and r.status = #{status}</if>
+        </where>
+        order by r.floor, r.room_no
+    </select>
+
+    <select id="selectRoomById" parameterType="Long" resultType="com.ruoyi.system.hotel.domain.HotelRoom">
+        <include refid="selectRoomVo"/>
+        where r.room_id = #{roomId}
+    </select>
+
+    <select id="selectRoomByNo" parameterType="String" resultType="com.ruoyi.system.hotel.domain.HotelRoom">
+        <include refid="selectRoomVo"/>
+        where r.room_no = #{roomNo} and r.del_flag = '0' limit 1
+    </select>
+
+    <select id="selectStatusBoard" resultType="com.ruoyi.system.hotel.domain.HotelRoom">
+        select r.room_id, r.room_no, r.floor, r.type_id, r.status, t.type_name,
+               g.real_name as guestName, c.check_out_time as checkOutTime
+        from hotel_room r
+        left join hotel_room_type t on r.type_id = t.type_id
+        left join hotel_checkin c on c.room_id = r.room_id and c.status = '0' and c.del_flag = '0'
+        left join hotel_guest g on c.guest_id = g.guest_id
+        where r.del_flag = '0'
+        order by r.floor, r.room_no
+    </select>
+
+    <select id="selectAvailableRooms" parameterType="Long" resultType="com.ruoyi.system.hotel.domain.HotelRoom">
+        <include refid="selectRoomVo"/>
+        where r.del_flag = '0' and r.type_id = #{typeId} and r.status = '0'
+        order by r.floor, r.room_no
+    </select>
+
+    <insert id="insertRoom" parameterType="com.ruoyi.system.hotel.domain.HotelRoom" useGeneratedKeys="true" keyProperty="roomId">
+        insert into hotel_room
+        <trim prefix="(" suffix=")" suffixOverrides=",">
+            <if test="roomNo != null and roomNo != ''">room_no,</if>
+            <if test="floor != null">floor,</if>
+            <if test="typeId != null">type_id,</if>
+            <if test="status != null">status,</if>
+            <if test="createBy != null">create_by,</if>
+            <if test="remark != null">remark,</if>
+            create_time
+        </trim>
+        <trim prefix="values (" suffix=")" suffixOverrides=",">
+            <if test="roomNo != null and roomNo != ''">#{roomNo},</if>
+            <if test="floor != null">#{floor},</if>
+            <if test="typeId != null">#{typeId},</if>
+            <if test="status != null">#{status},</if>
+            <if test="createBy != null">#{createBy},</if>
+            <if test="remark != null">#{remark},</if>
+            sysdate()
+        </trim>
+    </insert>
+
+    <update id="updateRoom" parameterType="com.ruoyi.system.hotel.domain.HotelRoom">
+        update hotel_room
+        <set>
+            <if test="roomNo != null and roomNo != ''">room_no = #{roomNo},</if>
+            <if test="floor != null">floor = #{floor},</if>
+            <if test="typeId != null">type_id = #{typeId},</if>
+            <if test="status != null">status = #{status},</if>
+            <if test="updateBy != null">update_by = #{updateBy},</if>
+            <if test="remark != null">remark = #{remark},</if>
+            update_time = sysdate()
+        </set>
+        where room_id = #{roomId}
+    </update>
+
+    <update id="deleteRoomByIds" parameterType="Long">
+        update hotel_room set del_flag = '2' where room_id in
+        <foreach collection="array" item="roomId" open="(" separator="," close=")">
+            #{roomId}
+        </foreach>
+    </update>
+
+    <update id="updateRoomStatus">
+        update hotel_room set status = #{status}, update_time = sysdate() where room_id = #{roomId}
+    </update>
+
+    <select id="countByTypeId" parameterType="Long" resultType="int">
+        select count(1) from hotel_room where type_id = #{typeId} and del_flag = '0'
+    </select>
+
+    <select id="countAll" resultType="int">
+        select count(1) from hotel_room where del_flag = '0'
+    </select>
+
+</mapper>

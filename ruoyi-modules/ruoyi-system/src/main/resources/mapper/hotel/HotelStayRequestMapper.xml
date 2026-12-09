@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.system.hotel.mapper.HotelStayRequestMapper">
+
+    <sql id="selectRequestVo">
+        select q.request_id, q.checkin_id, q.order_id, q.user_id, q.request_type, q.old_check_out,
+               q.new_check_out, q.nights, q.amount, q.pay_status, q.pay_no, q.pay_type, q.pay_time,
+               q.status, q.reason, q.handle_remark, q.create_time, q.update_time,
+               c.room_no, c.check_in_time, t.type_name, g.real_name as guestName
+        from hotel_stay_request q
+        left join hotel_checkin c on q.checkin_id = c.checkin_id
+        left join hotel_room_type t on c.type_id = t.type_id
+        left join hotel_guest g on c.guest_id = g.guest_id
+    </sql>
+
+    <select id="selectRequestList" parameterType="com.ruoyi.system.hotel.domain.HotelStayRequest"
+            resultType="com.ruoyi.system.hotel.domain.HotelStayRequest">
+        <include refid="selectRequestVo"/>
+        <where>
+            <if test="requestType != null and requestType != ''"> and q.request_type = #{requestType}</if>
+            <if test="status != null and status != ''"> and q.status = #{status}</if>
+            <if test="checkinId != null"> and q.checkin_id = #{checkinId}</if>
+        </where>
+        order by q.request_id desc
+    </select>
+
+    <select id="selectRequestById" parameterType="Long"
+            resultType="com.ruoyi.system.hotel.domain.HotelStayRequest">
+        <include refid="selectRequestVo"/>
+        where q.request_id = #{requestId}
+    </select>
+
+    <select id="selectRequestByPayNo" parameterType="String"
+            resultType="com.ruoyi.system.hotel.domain.HotelStayRequest">
+        <include refid="selectRequestVo"/>
+        where q.pay_no = #{payNo}
+        limit 1
+    </select>
+
+    <select id="selectByUserId" parameterType="Long"
+            resultType="com.ruoyi.system.hotel.domain.HotelStayRequest">
+        <include refid="selectRequestVo"/>
+        where q.user_id = #{userId}
+        order by q.request_id desc
+    </select>
+
+    <select id="selectByCheckinId" parameterType="Long"
+            resultType="com.ruoyi.system.hotel.domain.HotelStayRequest">
+        <include refid="selectRequestVo"/>
+        where q.checkin_id = #{checkinId}
+        order by q.request_id desc
+    </select>
+
+    <insert id="insertRequest" parameterType="com.ruoyi.system.hotel.domain.HotelStayRequest"
+            useGeneratedKeys="true" keyProperty="requestId">
+        insert into hotel_stay_request (checkin_id, order_id, user_id, request_type, old_check_out,
+                                        new_check_out, nights, amount, pay_status, pay_no, pay_type,
+                                        status, reason, handle_remark, create_time, update_time)
+        values (#{checkinId}, #{orderId}, #{userId}, #{requestType}, #{oldCheckOut},
+                #{newCheckOut}, #{nights}, #{amount}, #{payStatus}, #{payNo}, #{payType},
+                #{status}, #{reason}, #{handleRemark}, sysdate(), sysdate())
+    </insert>
+
+    <update id="updateRequest" parameterType="com.ruoyi.system.hotel.domain.HotelStayRequest">
+        update hotel_stay_request
+        <set>
+            <if test="newCheckOut != null">new_check_out = #{newCheckOut},</if>
+            <if test="nights != null">nights = #{nights},</if>
+            <if test="amount != null">amount = #{amount},</if>
+            <if test="payStatus != null">pay_status = #{payStatus},</if>
+            <if test="payType != null">pay_type = #{payType},</if>
+            <if test="payTime != null">pay_time = #{payTime},</if>
+            <if test="status != null">status = #{status},</if>
+            <if test="handleRemark != null">handle_remark = #{handleRemark},</if>
+            update_time = sysdate()
+        </set>
+        where request_id = #{requestId}
+    </update>
+
+</mapper>

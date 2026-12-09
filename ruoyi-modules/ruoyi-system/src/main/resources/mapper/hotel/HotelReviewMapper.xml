@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.system.hotel.mapper.HotelReviewMapper">
+
+    <sql id="selectReviewVo">
+        select r.review_id, r.checkin_id, r.order_id, r.type_id, r.score, r.content,
+               r.anonymous, r.reply_content, r.reply_by, r.reply_time, r.del_flag, r.create_time, r.update_time,
+               t.type_name, c.room_no, c.check_in_time, c.check_out_time
+        from hotel_review r
+        left join hotel_room_type t on r.type_id = t.type_id
+        left join hotel_checkin c on r.checkin_id = c.checkin_id
+    </sql>
+
+    <select id="selectReviewList" parameterType="com.ruoyi.system.hotel.domain.HotelReview"
+            resultType="com.ruoyi.system.hotel.domain.HotelReview">
+        <include refid="selectReviewVo"/>
+        <where>
+            r.del_flag = '0'
+            <if test="typeId != null"> and r.type_id = #{typeId}</if>
+            <if test="score != null"> and r.score = #{score}</if>
+            <if test="content != null and content != ''">
+                and r.content like concat('%', #{content}, '%')
+            </if>
+        </where>
+        order by r.create_time desc, r.review_id desc
+    </select>
+
+    <select id="selectReviewById" parameterType="Long" resultType="com.ruoyi.system.hotel.domain.HotelReview">
+        <include refid="selectReviewVo"/>
+        where r.review_id = #{reviewId}
+    </select>
+
+    <select id="selectReviewByCheckinId" parameterType="Long" resultType="com.ruoyi.system.hotel.domain.HotelReview">
+        <include refid="selectReviewVo"/>
+        where r.checkin_id = #{checkinId} and r.del_flag = '0'
+        limit 1
+    </select>
+
+    <select id="selectByUserId" parameterType="Long" resultType="com.ruoyi.system.hotel.domain.HotelReview">
+        <include refid="selectReviewVo"/>
+        where r.user_id = #{userId} and r.del_flag = '0'
+        order by r.review_id desc
+    </select>
+
+    <select id="selectReviewSummary" resultType="java.util.LinkedHashMap">
+        select count(1) as total,
+               round(ifnull(avg(score), 0), 1) as avgScore
+        from hotel_review
+        where del_flag = '0'
+    </select>
+
+    <insert id="insertReview" parameterType="com.ruoyi.system.hotel.domain.HotelReview"
+            useGeneratedKeys="true" keyProperty="reviewId">
+        insert into hotel_review (checkin_id, order_id, user_id, type_id, score, content, anonymous, del_flag, create_time)
+        values (#{checkinId}, #{orderId}, #{userId}, #{typeId}, #{score}, #{content}, #{anonymous}, '0', sysdate())
+    </insert>
+
+    <update id="updateReply" parameterType="com.ruoyi.system.hotel.domain.HotelReview">
+        update hotel_review
+        set reply_content = #{replyContent}, reply_by = #{replyBy}, reply_time = sysdate(), update_time = sysdate()
+        where review_id = #{reviewId} and del_flag = '0'
+    </update>
+
+</mapper>

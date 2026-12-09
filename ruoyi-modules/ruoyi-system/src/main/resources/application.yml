@@ -1,0 +1,47 @@
+# 系统模块配置
+server:
+  port: 9201
+
+spring:
+  application:
+    name: ruoyi-system
+  profiles:
+    active: dev
+  config:
+    import:
+      # 导入 Nacos 中的系统模块专属配置和公共配置
+      - nacos:ruoyi-system-${spring.profiles.active}.yml
+      - nacos:application-${spring.profiles.active}.yml
+  cloud:
+    nacos:
+      server-addr: 127.0.0.1:8848
+      discovery:
+        server-addr: 127.0.0.1:8848
+      config:
+        server-addr: 127.0.0.1:8848
+        file-extension: yml
+
+# ----------------------------
+# 酒店智能助手（DeepSeek）
+# 通过环境变量 HOTEL_AI_API_KEY 配置密钥。
+# 这些参数也是省钱开关：max-tokens 压输出、history-limit 压历史、answer-cache-seconds 复用答案、
+# daily-token-budget 兜底（0 表示不限制，默认 50 万 token/天）
+# ----------------------------
+hotel:
+  ai:
+    enabled: true
+    base-url: https://api.deepseek.com/v1
+    api-key: "${HOTEL_AI_API_KEY:}"
+    # 住客 / 前台用的模型：deepseek-chat 是别名，实测解析到 deepseek-flash，便宜且支持工具调用
+    model: deepseek-chat
+    # 管理员经营分析用的模型。实测 deepseek-v4-pro 是推理模型，max-tokens=400 时推理过程会吃满预算、
+    # 最终 content 为空；若要换成 v4-pro，请同时把 max-tokens 提到 1500 以上（费用随之上升）
+    model-admin: deepseek-chat
+    max-tokens: 400
+    temperature: 0.3
+    timeout-seconds: 40
+    history-limit: 6
+    max-tool-rounds: 2
+    answer-cache-seconds: 60
+    session-timeout-minutes: 30
+    daily-token-budget: 500000

@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.system.hotel.mapper.HotelCheckinMapper">
+
+    <sql id="selectCheckinVo">
+        select c.checkin_id, c.order_id, c.guest_id, c.type_id, c.room_id, c.room_no, c.check_in_time,
+               c.check_out_time, c.actual_out_time, c.deposit, c.total_amount, c.status,
+               c.face_verified, c.operator, c.del_flag, c.create_by, c.create_time, c.update_by,
+               c.update_time, c.remark,
+               g.real_name as guestName, g.phone, t.type_name, o.order_no
+        from hotel_checkin c
+        left join hotel_guest g on c.guest_id = g.guest_id
+        left join hotel_room_type t on c.type_id = t.type_id
+        left join hotel_order o on c.order_id = o.order_id
+    </sql>
+
+    <select id="selectCheckinList" parameterType="com.ruoyi.system.hotel.domain.HotelCheckin"
+            resultType="com.ruoyi.system.hotel.domain.HotelCheckin">
+        <include refid="selectCheckinVo"/>
+        <where>
+            c.del_flag = '0'
+            <if test="status != null and status != ''"> and c.status = #{status}</if>
+            <if test="roomNo != null and roomNo != ''"> and c.room_no like concat('%', #{roomNo}, '%')</if>
+            <if test="guestName != null and guestName != ''"> and g.real_name like concat('%', #{guestName}, '%')</if>
+            <if test="orderId != null"> and c.order_id = #{orderId}</if>
+        </where>
+        order by c.checkin_id desc
+    </select>
+
+    <select id="selectCheckinById" parameterType="Long" resultType="com.ruoyi.system.hotel.domain.HotelCheckin">
+        <include refid="selectCheckinVo"/>
+        where c.checkin_id = #{checkinId}
+    </select>
+
+    <select id="selectActiveByRoomId" parameterType="Long" resultType="com.ruoyi.system.hotel.domain.HotelCheckin">
+        <include refid="selectCheckinVo"/>
+        where c.room_id = #{roomId} and c.status = '0' and c.del_flag = '0' limit 1
+    </select>
+
+    <select id="selectCheckinBetween" resultType="com.ruoyi.system.hotel.domain.HotelCheckin">
+        select checkin_id, order_id, room_id, room_no, type_id, check_in_time, check_out_time, actual_out_time, status
+        from hotel_checkin
+        where del_flag = '0'
+          and check_in_time &lt; #{end}
+          and (actual_out_time is null or actual_out_time &gt; #{begin})
+    </select>
+
+    <select id="selectByUserId" parameterType="Long" resultType="com.ruoyi.system.hotel.domain.HotelCheckin">
+        <include refid="selectCheckinVo"/>
+        where g.user_id = #{userId} and c.del_flag = '0'
+        order by c.checkin_id desc
+    </select>
+
+    <insert id="insertCheckin" parameterType="com.ruoyi.system.hotel.domain.HotelCheckin" useGeneratedKeys="true" keyProperty="checkinId">
+        insert into hotel_checkin
+        <trim prefix="(" suffix=")" suffixOverrides=",">
+            <if test="orderId != null">order_id,</if>
+            <if test="guestId != null">guest_id,</if>
+            <if test="typeId != null">type_id,</if>
+            <if test="roomId != null">room_id,</if>
+            <if test="roomNo != null">room_no,</if>
+            <if test="checkInTime != null">check_in_time,</if>
+            <if test="checkOutTime != null">check_out_time,</if>
+            <if test="deposit != null">deposit,</if>
+            <if test="totalAmount != null">total_amount,</if>
+            <if test="status != null">status,</if>
+            <if test="faceVerified != null">face_verified,</if>
+            <if test="operator != null">operator,</if>
+            <if test="createBy != null">create_by,</if>
+            <if test="remark != null">remark,</if>
+            create_time
+        </trim>
+        <trim prefix="values (" suffix=")" suffixOverrides=",">
+            <if test="orderId != null">#{orderId},</if>
+            <if test="guestId != null">#{guestId},</if>
+            <if test="typeId != null">#{typeId},</if>
+            <if test="roomId != null">#{roomId},</if>
+            <if test="roomNo != null">#{roomNo},</if>
+            <if test="checkInTime != null">#{checkInTime},</if>
+            <if test="checkOutTime != null">#{checkOutTime},</if>
+            <if test="deposit != null">#{deposit},</if>
+            <if test="totalAmount != null">#{totalAmount},</if>
+            <if test="status != null">#{status},</if>
+            <if test="faceVerified != null">#{faceVerified},</if>
+            <if test="operator != null">#{operator},</if>
+            <if test="createBy != null">#{createBy},</if>
+            <if test="remark != null">#{remark},</if>
+            sysdate()
+        </trim>
+    </insert>
+
+    <update id="updateCheckin" parameterType="com.ruoyi.system.hotel.domain.HotelCheckin">
+        update hotel_checkin
+        <set>
+            <if test="roomId != null">room_id = #{roomId},</if>
+            <if test="roomNo != null">room_no = #{roomNo},</if>
+            <if test="checkOutTime != null">check_out_time = #{checkOutTime},</if>
+            <if test="actualOutTime != null">actual_out_time = #{actualOutTime},</if>
+            <if test="deposit != null">deposit = #{deposit},</if>
+            <if test="totalAmount != null">total_amount = #{totalAmount},</if>
+            <if test="status != null">status = #{status},</if>
+            <if test="faceVerified != null">face_verified = #{faceVerified},</if>
+            <if test="operator != null">operator = #{operator},</if>
+            <if test="updateBy != null">update_by = #{updateBy},</if>
+            <if test="remark != null">remark = #{remark},</if>
+            update_time = sysdate()
+        </set>
+        where checkin_id = #{checkinId}
+    </update>
+
+</mapper>

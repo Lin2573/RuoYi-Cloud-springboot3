@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.system.hotel.mapper.HotelPricePolicyMapper">
+
+    <sql id="selectPolicyVo">
+        select p.policy_id, p.policy_name, p.type_id, p.start_date, p.end_date, p.week_days, p.adjust_type,
+               p.adjust_value, p.priority, p.status, p.create_by, p.create_time, p.update_by, p.update_time,
+               p.remark, t.type_name
+        from hotel_price_policy p
+        left join hotel_room_type t on p.type_id = t.type_id
+    </sql>
+
+    <select id="selectPolicyList" parameterType="com.ruoyi.system.hotel.domain.HotelPricePolicy"
+            resultType="com.ruoyi.system.hotel.domain.HotelPricePolicy">
+        <include refid="selectPolicyVo"/>
+        <where>
+            <if test="policyName != null and policyName != ''"> and p.policy_name like concat('%', #{policyName}, '%')</if>
+            <if test="typeId != null"> and p.type_id = #{typeId}</if>
+            <if test="status != null and status != ''"> and p.status = #{status}</if>
+        </where>
+        order by p.priority desc, p.policy_id
+    </select>
+
+    <select id="selectPolicyById" parameterType="Long" resultType="com.ruoyi.system.hotel.domain.HotelPricePolicy">
+        <include refid="selectPolicyVo"/>
+        where p.policy_id = #{policyId}
+    </select>
+
+    <select id="selectEnabledPolicies" resultType="com.ruoyi.system.hotel.domain.HotelPricePolicy">
+        <include refid="selectPolicyVo"/>
+        where p.status = '0'
+        order by p.priority desc, p.policy_id
+    </select>
+
+    <insert id="insertPolicy" parameterType="com.ruoyi.system.hotel.domain.HotelPricePolicy" useGeneratedKeys="true" keyProperty="policyId">
+        insert into hotel_price_policy
+        <trim prefix="(" suffix=")" suffixOverrides=",">
+            <if test="policyName != null and policyName != ''">policy_name,</if>
+            <if test="typeId != null">type_id,</if>
+            <if test="startDate != null">start_date,</if>
+            <if test="endDate != null">end_date,</if>
+            <if test="weekDays != null">week_days,</if>
+            <if test="adjustType != null">adjust_type,</if>
+            <if test="adjustValue != null">adjust_value,</if>
+            <if test="priority != null">priority,</if>
+            <if test="status != null">status,</if>
+            <if test="createBy != null">create_by,</if>
+            <if test="remark != null">remark,</if>
+            create_time
+        </trim>
+        <trim prefix="values (" suffix=")" suffixOverrides=",">
+            <if test="policyName != null and policyName != ''">#{policyName},</if>
+            <if test="typeId != null">#{typeId},</if>
+            <if test="startDate != null">#{startDate},</if>
+            <if test="endDate != null">#{endDate},</if>
+            <if test="weekDays != null">#{weekDays},</if>
+            <if test="adjustType != null">#{adjustType},</if>
+            <if test="adjustValue != null">#{adjustValue},</if>
+            <if test="priority != null">#{priority},</if>
+            <if test="status != null">#{status},</if>
+            <if test="createBy != null">#{createBy},</if>
+            <if test="remark != null">#{remark},</if>
+            sysdate()
+        </trim>
+    </insert>
+
+    <update id="updatePolicy" parameterType="com.ruoyi.system.hotel.domain.HotelPricePolicy">
+        update hotel_price_policy
+        <set>
+            <if test="policyName != null and policyName != ''">policy_name = #{policyName},</if>
+            <if test="typeId != null">type_id = #{typeId},</if>
+            <if test="startDate != null">start_date = #{startDate},</if>
+            <if test="endDate != null">end_date = #{endDate},</if>
+            <if test="weekDays != null">week_days = #{weekDays},</if>
+            <if test="adjustType != null">adjust_type = #{adjustType},</if>
+            <if test="adjustValue != null">adjust_value = #{adjustValue},</if>
+            <if test="priority != null">priority = #{priority},</if>
+            <if test="status != null">status = #{status},</if>
+            <if test="updateBy != null">update_by = #{updateBy},</if>
+            <if test="remark != null">remark = #{remark},</if>
+            update_time = sysdate()
+        </set>
+        where policy_id = #{policyId}
+    </update>
+
+    <delete id="deletePolicyByIds" parameterType="Long">
+        delete from hotel_price_policy where policy_id in
+        <foreach collection="array" item="policyId" open="(" separator="," close=")">
+            #{policyId}
+        </foreach>
+    </delete>
+
+</mapper>

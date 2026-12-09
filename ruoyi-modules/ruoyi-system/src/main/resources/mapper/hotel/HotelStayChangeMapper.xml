@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.system.hotel.mapper.HotelStayChangeMapper">
+
+    <insert id="insertStayChange" parameterType="com.ruoyi.system.hotel.domain.HotelStayChange"
+            useGeneratedKeys="true" keyProperty="changeId">
+        insert into hotel_stay_change (checkin_id, change_type, old_room_id, new_room_id, old_check_out,
+                                       new_check_out, amount, reason, operator, create_time)
+        values (#{checkinId}, #{changeType}, #{oldRoomId}, #{newRoomId}, #{oldCheckOut},
+                #{newCheckOut}, #{amount}, #{reason}, #{operator}, sysdate())
+    </insert>
+
+    <select id="selectByCheckinId" parameterType="Long"
+            resultType="com.ruoyi.system.hotel.domain.HotelStayChange">
+        select change_id, checkin_id, change_type, old_room_id, new_room_id, old_check_out, new_check_out,
+               amount, reason, operator, create_time
+        from hotel_stay_change
+        where checkin_id = #{checkinId}
+        order by change_id desc
+    </select>
+
+</mapper>

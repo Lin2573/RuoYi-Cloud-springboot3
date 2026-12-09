@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.system.hotel.mapper.HotelGuestMapper">
+
+    <sql id="selectGuestVo">
+        select g.guest_id, g.user_id, g.real_name, g.phone, g.gender, g.birthday, g.address,
+               g.member_level, g.del_flag, g.create_by, g.create_time, g.update_by, g.update_time, g.remark,
+               u.user_name
+        from hotel_guest g
+        left join sys_user u on g.user_id = u.user_id
+    </sql>
+
+    <select id="selectGuestList" parameterType="com.ruoyi.system.hotel.domain.HotelGuest"
+            resultType="com.ruoyi.system.hotel.domain.HotelGuest">
+        <include refid="selectGuestVo"/>
+        <where>
+            g.del_flag = '0'
+            <if test="realName != null and realName != ''"> and g.real_name like concat('%', #{realName}, '%')</if>
+            <if test="phone != null and phone != ''"> and g.phone like concat('%', #{phone}, '%')</if>
+        </where>
+        order by g.guest_id desc
+    </select>
+
+    <select id="selectGuestById" parameterType="Long" resultType="com.ruoyi.system.hotel.domain.HotelGuest">
+        <include refid="selectGuestVo"/>
+        where g.guest_id = #{guestId}
+    </select>
+
+    <select id="selectGuestByUserId" parameterType="Long" resultType="com.ruoyi.system.hotel.domain.HotelGuest">
+        <include refid="selectGuestVo"/>
+        where g.user_id = #{userId} and g.del_flag = '0' limit 1
+    </select>
+
+    <insert id="insertGuest" parameterType="com.ruoyi.system.hotel.domain.HotelGuest" useGeneratedKeys="true" keyProperty="guestId">
+        insert into hotel_guest
+        <trim prefix="(" suffix=")" suffixOverrides=",">
+            <if test="userId != null">user_id,</if>
+            <if test="realName != null">real_name,</if>
+            <if test="phone != null">phone,</if>
+            <if test="gender != null">gender,</if>
+            <if test="birthday != null">birthday,</if>
+            <if test="address != null">address,</if>
+            <if test="memberLevel != null">member_level,</if>
+            <if test="createBy != null">create_by,</if>
+            <if test="remark != null">remark,</if>
+            create_time
+        </trim>
+        <trim prefix="values (" suffix=")" suffixOverrides=",">
+            <if test="userId != null">#{userId},</if>
+            <if test="realName != null">#{realName},</if>
+            <if test="phone != null">#{phone},</if>
+            <if test="gender != null">#{gender},</if>
+            <if test="birthday != null">#{birthday},</if>
+            <if test="address != null">#{address},</if>
+            <if test="memberLevel != null">#{memberLevel},</if>
+            <if test="createBy != null">#{createBy},</if>
+            <if test="remark != null">#{remark},</if>
+            sysdate()
+        </trim>
+    </insert>
+
+    <update id="updateGuest" parameterType="com.ruoyi.system.hotel.domain.HotelGuest">
+        update hotel_guest
+        <set>
+            <if test="realName != null">real_name = #{realName},</if>
+            <if test="phone != null">phone = #{phone},</if>
+            <if test="gender != null">gender = #{gender},</if>
+            <if test="birthday != null">birthday = #{birthday},</if>
+            <if test="address != null">address = #{address},</if>
+            <if test="memberLevel != null">member_level = #{memberLevel},</if>
+            <if test="updateBy != null">update_by = #{updateBy},</if>
+            <if test="remark != null">remark = #{remark},</if>
+            update_time = sysdate()
+        </set>
+        where guest_id = #{guestId}
+    </update>
+
+    <update id="deleteGuestByIds" parameterType="Long">
+        update hotel_guest set del_flag = '2' where guest_id in
+        <foreach collection="array" item="guestId" open="(" separator="," close=")">
+            #{guestId}
+        </foreach>
+    </update>
+
+</mapper>

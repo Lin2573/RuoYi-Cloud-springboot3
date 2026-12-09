@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.system.hotel.mapper.HotelPriceCalendarMapper">
+
+    <select id="selectPriceList" resultType="com.ruoyi.system.hotel.domain.HotelPriceCalendar">
+        select p.price_id, p.type_id, p.price_date, p.price, p.source, p.create_time, p.update_time, t.type_name
+        from hotel_price_calendar p
+        left join hotel_room_type t on p.type_id = t.type_id
+        <where>
+            <if test="typeId != null"> and p.type_id = #{typeId}</if>
+            <if test="startDate != null"> and p.price_date &gt;= #{startDate}</if>
+            <if test="endDate != null"> and p.price_date &lt;= #{endDate}</if>
+        </where>
+        order by p.price_date
+    </select>
+
+    <select id="selectPrice" resultType="com.ruoyi.system.hotel.domain.HotelPriceCalendar">
+        select price_id, type_id, price_date, price, source, create_time, update_time
+        from hotel_price_calendar
+        where type_id = #{typeId} and price_date = #{priceDate}
+        limit 1
+    </select>
+
+    <insert id="savePrice" parameterType="com.ruoyi.system.hotel.domain.HotelPriceCalendar">
+        insert into hotel_price_calendar (type_id, price_date, price, source, create_time, update_time)
+        values (#{typeId}, #{priceDate}, #{price}, #{source}, sysdate(), sysdate())
+        on duplicate key update price = values(price), source = values(source), update_time = sysdate()
+    </insert>
+
+    <delete id="deletePriceRange">
+        delete from hotel_price_calendar
+        where type_id = #{typeId}
+        <if test="startDate != null"> and price_date &gt;= #{startDate}</if>
+        <if test="endDate != null"> and price_date &lt;= #{endDate}</if>
+    </delete>
+
+</mapper>

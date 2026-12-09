@@ -1,0 +1,23 @@
+# 网关模块配置
+server:
+  port: 8080
+
+spring:
+  application:
+    name: ruoyi-gateway
+  profiles:
+    active: dev
+  config:
+    import:
+      # 导入 Nacos 中的公共配置和网关专属配置
+      # 注意：去掉 optional: 前缀，确保找不到配置时直接报错，方便排查
+      - nacos:ruoyi-gateway-${spring.profiles.active}.yml
+      - nacos:application-${spring.profiles.active}.yml
+  cloud:
+    nacos:
+      server-addr: 127.0.0.1:8848
+      discovery:
+        server-addr: 127.0.0.1:8848
+      config:
+        server-addr: 127.0.0.1:8848
+        file-extension: yml
