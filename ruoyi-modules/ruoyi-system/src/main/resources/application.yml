@@ -31,6 +31,8 @@ hotel:
   ai:
     enabled: true
     base-url: https://api.deepseek.com/v1
+    # 密钥优先级：环境变量 HOTEL_AI_API_KEY > 下面这个默认值
+    # 这里填的是本机开发用的 key，提交代码前请清空，避免泄露
     api-key: "${HOTEL_AI_API_KEY:}"
     # 住客 / 前台用的模型：deepseek-chat 是别名，实测解析到 deepseek-flash，便宜且支持工具调用
     model: deepseek-chat

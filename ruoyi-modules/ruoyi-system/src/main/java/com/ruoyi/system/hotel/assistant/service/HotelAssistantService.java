@@ -166,6 +166,8 @@ public class HotelAssistantService
                 saveTurn(userId, session, message, recommendation.getAnswer());
                 return recommendation;
             }
+            // 交给大模型前先把能解析的槽位落盘，模型答完后仍能挂上房型卡片
+            fillSlots(message, session);
         }
 
         // 1. 规则直答（0 token）
@@ -219,7 +221,31 @@ public class HotelAssistantService
         {
             redisService.setCacheObject(cacheKey, answer, (long) props.getAnswerCacheSeconds(), TimeUnit.SECONDS);
         }
-        return new AssistantReplyVo(sessionId, answer, "ai", used);
+        AssistantReplyVo reply = new AssistantReplyVo(sessionId, answer, "ai", used);
+        reply.setRooms(roomsForModelReply(role, session, used));
+        return reply;
+    }
+
+    /**
+     * 大模型回答后补挂房型卡片：模型调用过房态工具、且会话里已有完整日期时才生成
+     */
+    private List<Map<String, Object>> roomsForModelReply(String role, AssistantSession session, List<String> usedTools)
+    {
+        if (!"guest".equals(role) || usedTools == null || !usedTools.contains("query_room_availability")) return null;
+        try
+        {
+            if (isBlank(session.getCheckInDate()) || isBlank(session.getCheckOutDate())) return null;
+            LocalDate in = LocalDate.parse(session.getCheckInDate());
+            LocalDate out = LocalDate.parse(session.getCheckOutDate());
+            int guests = session.getGuests() == null ? 1 : session.getGuests();
+            if (in.isBefore(LocalDate.now()) || !out.isAfter(in) || guests < 1 || guests > 10) return null;
+            List<Map<String, Object>> cards = buildCards(session, in, out, guests);
+            return cards.isEmpty() ? null : cards;
+        }
+        catch (Exception e)
+        {
+            return null;
+        }
     }
 
     /**
@@ -308,68 +334,151 @@ public class HotelAssistantService
         return null;
     }
 
-    private static final Pattern GUESTS = Pattern.compile("([0-9]{1,2}|[一二两三四五六七八九十])个?[人位]");
-    private static final Pattern NIGHTS = Pattern.compile("([0-9]{1,3}|[一二两三四五六七八九十])晚");
-    private static final Pattern BUDGET = Pattern.compile("(?:预算|不超过|最多|低于|[¥￥])\\s*([0-9]{1,8})|([0-9]{1,8})\\s*元");
+    private static final Pattern GUESTS = Pattern.compile("([0-9]{1,2}|[一二两三四五六七八九十]{1,2})个?\\s*[人位]");
+    private static final Pattern NIGHTS = Pattern.compile("([0-9]{1,3}|[一二两三四五六七八九十]{1,2})晚");
+
+    /** 预算前缀式：预算两千、不超过 1500、控制在2千 */
+    private static final Pattern BUDGET_PREFIX = Pattern.compile(
+            "(?:预算|不超过|最多|低于|不高于|控制在)\\s*(?:为|是|在)?\\s*"
+                    + "([0-9]{1,8}(?:\\.[0-9]{1,2})?|[零一二两三四五六七八九十百千万]{1,8})\\s*(千|万|k|K)?");
+
+    /** 预算后缀式：600元、2千块、两千块 */
+    private static final Pattern BUDGET_SUFFIX = Pattern.compile(
+            "([0-9]{1,8}(?:\\.[0-9]{1,2})?|[零一二两三四五六七八九十百千万]{1,8})\\s*(千|万|k|K)"
+                    + "|([0-9]{1,8}(?:\\.[0-9]{1,2})?|[零一二两三四五六七八九十百千万]{1,8})\\s*(?:元|块)");
+
+    /** 出现这些词说明用户提到了预算，即使解析失败也不能沿用旧预算 */
+    private static final Pattern BUDGET_HINT = Pattern.compile("预算|以内|不超过|最多|低于|不高于|元|块|千|万");
+
+    /** 柔性表述交给大模型，规则直答只接结构化查询 */
+    private static final Pattern FLEXIBLE = Pattern.compile(
+            "推荐|建议|哪个|哪种|适合|帮我|帮忙|看看|怎么样|如何|最好|性价比|便宜点|贵一点|随便|参考|纠结|选哪|挑一|为什么");
+
+    private static final Pattern ROOM_INTENT = Pattern.compile(
+            "房型|房价|空房|有房|有没有房|可订|能订|订房|房间|剩余|还剩|住.{0,2}晚|多少钱|价格|大床|双床");
+
+    private static final Pattern FOLLOW_UP = Pattern.compile(
+            "还有|别的|换一个|换成|其他房型|便宜|更贵|再加|加一晚|少一晚|大床|双床|不限|这些|那晚");
+
+    /** 日期区间：12月15-16日、12/15至12/16、12月15日-16日 */
+    private static final Pattern DATE_RANGE = Pattern.compile(
+            "(\\d{1,2})\\s*(?:月|/)\\s*(\\d{1,2})\\s*[日号]?\\s*(?:-|~|～|—|－|至|到)\\s*"
+                    + "(?:(\\d{1,2})\\s*(?:月|/)\\s*)?(\\d{1,2})\\s*[日号]?");
 
     private Integer quantity(Pattern pattern, String message)
     {
         Matcher match = pattern.matcher(message);
         if (!match.find()) return null;
-        String number = match.group(1).replace("两", "二");
-        int chinese = "零一二三四五六七八九十".indexOf(number);
-        return chinese >= 0 ? chinese : Integer.valueOf(number);
+        return parseAmount(match.group(1), null);
     }
 
-    private AssistantReplyVo recommend(String message, AssistantSession session)
+    /** 阿拉伯数字 / 中文数字统一转成整数，支持 千 / 万 / k */
+    private Integer parseAmount(String token, String unit)
     {
-        List<LocalDate> dates = extractDates(message);
-        Integer people = quantity(GUESTS, message);
-        Integer nights = quantity(NIGHTS, message);
-        Matcher budget = BUDGET.matcher(message);
-        boolean priced = budget.find();
-        boolean followUp = session.getCheckInDate() != null && (priced || people != null || nights != null
-                || message.matches(".*(便宜|更低|换成|大床|双床|不限|还有别的).*"));
-        if (message.matches(".*(订单|退房|续住|取消|退款|早餐|停车|发票).*")) return null;
-        if (!followUp && !message.matches(".*(推荐|房型|空房|订房|客房|大床|双床|房价|有房|查房|预算|住.+晚|哪些房|房间|房.*(空|剩|可订|有没有|有哪些|多少钱|价格)).*")) return null;
-        if (dates.isEmpty() && session.getCheckInDate() == null) return null;
+        if (token == null || token.isEmpty()) return null;
+        long value;
+        if (token.matches("[0-9]+(\\.[0-9]{1,2})?"))
+        {
+            value = Math.round(Double.parseDouble(token));
+        }
+        else
+        {
+            Long cn = chineseNumber(token);
+            if (cn == null) return null;
+            value = cn;
+        }
+        if ("千".equals(unit) || "k".equalsIgnoreCase(unit)) value *= 1000;
+        else if ("万".equals(unit)) value *= 10000;
+        if (value <= 0 || value > Integer.MAX_VALUE) return null;
+        return (int) value;
+    }
 
-        LocalDate in = dates.isEmpty() ? LocalDate.parse(session.getCheckInDate()) : dates.get(0);
-        if (nights == null && dates.isEmpty() && session.getCheckOutDate() != null)
+    /** 中文数字转整数，兼容“一千五=1500”“两百五=250”这类口语 */
+    private Long chineseNumber(String s)
+    {
+        String t = s.replace("两", "二");
+        long total = 0, section = 0, number = 0, lastUnit = 1;
+        for (char c : t.toCharArray())
         {
-            nights = (int) (LocalDate.parse(session.getCheckOutDate()).toEpochDay() - in.toEpochDay());
-        }
-        if (nights != null && message.contains("加") && dates.isEmpty() && session.getCheckOutDate() != null)
-        {
-            nights += (int) (LocalDate.parse(session.getCheckOutDate()).toEpochDay() - in.toEpochDay());
-        }
-        LocalDate out = dates.size() > 1 ? dates.get(1) : in.plusDays(nights == null ? 1 : nights);
-        if (in.isBefore(LocalDate.now()) || !out.isAfter(in) || out.isAfter(in.plusDays(90)))
-        {
-            return new AssistantReplyVo(session.getSessionId(), "请提供从今天起、连续 1 至 90 晚的入住和离店日期。", "rule", List.of());
-        }
-        int guests = people == null ? (session.getGuests() == null ? 1 : session.getGuests()) : people;
-        if (guests < 1 || guests > 10)
-        {
-            return new AssistantReplyVo(session.getSessionId(), "在线预订支持 1 至 10 位住客，请调整人数。", "rule", List.of());
-        }
-        session.setGuests(guests);
-        session.setCheckInDate(in.toString());
-        session.setCheckOutDate(out.toString());
-        if (priced)
-        {
-            int limit = Integer.parseInt(budget.group(1) == null ? budget.group(2) : budget.group(1));
-            if (message.contains("每晚") || message.contains("一晚预算"))
+            int d = "零一二三四五六七八九".indexOf(c);
+            if (d >= 0)
             {
-                limit = (int) Math.min(Integer.MAX_VALUE, limit * (out.toEpochDay() - in.toEpochDay()));
+                number = d;
+                continue;
             }
-            session.setBudget(limit);
+            long unit;
+            if (c == '十') unit = 10;
+            else if (c == '百') unit = 100;
+            else if (c == '千') unit = 1000;
+            else if (c == '万')
+            {
+                total += (section + number) * 10000;
+                section = 0;
+                number = 0;
+                lastUnit = 1;
+                continue;
+            }
+            else
+            {
+                return null;
+            }
+            section += (number == 0 ? 1 : number) * unit;
+            number = 0;
+            lastUnit = unit;
         }
-        if (message.contains("预算不限") || message.contains("不限预算") || message.contains("不限制预算")) session.setBudget(null);
-        if (message.contains("大床")) session.setBedType("1");
-        if (message.contains("双床")) session.setBedType("2");
-        if (message.contains("床型不限")) session.setBedType(null);
+        if (number > 0 && number < 10 && lastUnit >= 100) number = number * lastUnit / 10;
+        return total + section + number;
+    }
 
+    /** 把“12月15-16日”补成“12月15日 12月16日”，让日期解析拿到起止两天 */
+    private String expandDateRange(String message)
+    {
+        Matcher m = DATE_RANGE.matcher(message);
+        StringBuffer sb = new StringBuffer();
+        while (m.find())
+        {
+            String endMonth = m.group(3) == null ? m.group(1) : m.group(3);
+            m.appendReplacement(sb, m.group(1) + "月" + m.group(2) + "日 " + endMonth + "月" + m.group(4) + "日");
+        }
+        m.appendTail(sb);
+        return sb.toString();
+    }
+
+    /** 解析预算，解析不出来返回 null */
+    private Integer extractBudget(String message)
+    {
+        Matcher m = BUDGET_PREFIX.matcher(message);
+        if (m.find())
+        {
+            Integer v = parseAmount(m.group(1), m.group(2));
+            if (v != null) return v;
+        }
+        m = BUDGET_SUFFIX.matcher(message);
+        if (m.find())
+        {
+            return m.group(1) != null ? parseAmount(m.group(1), m.group(2)) : parseAmount(m.group(3), null);
+        }
+        return null;
+    }
+
+    /** 补全人数、预算、床型槽位：规则直答与大模型回答共用同一份解析结果 */
+    private void fillSlots(String message, AssistantSession session)
+    {
+        Integer people = quantity(GUESTS, message);
+        if (people != null && people >= 1 && people <= 10) session.setGuests(people);
+        if (message.contains("床型不限") || (message.contains("大床") && message.contains("双床"))) session.setBedType(null);
+        else if (message.contains("大床")) session.setBedType("1");
+        else if (message.contains("双床")) session.setBedType("2");
+        boolean unlimited = message.contains("预算不限") || message.contains("不限预算") || message.contains("不限制预算");
+        Integer limit = extractBudget(message);
+        if (unlimited) session.setBudget(null);
+        else if (limit != null) session.setBudget(limit);
+        else if (BUDGET_HINT.matcher(message).find()) session.setBudget(null);
+    }
+
+    /** 按会话槽位组装可预订卡片，规则直答与模型回答共用 */
+    private List<Map<String, Object>> buildCards(AssistantSession session, LocalDate in, LocalDate out, int guests)
+    {
         List<HotelAvailabilityVo> available = orderService.availability(HotelUtils.toSqlDate(in), HotelUtils.toSqlDate(out));
         List<Map<String, Object>> cards = new ArrayList<>();
         for (HotelAvailabilityVo room : available)
@@ -386,11 +495,70 @@ public class HotelAssistantService
                     "available", room.getAvailableRooms()));
         }
         cards.sort(java.util.Comparator.comparing(card -> (java.math.BigDecimal) card.get("total")));
+        return cards.stream().limit(5).toList();
+    }
+
+    private AssistantReplyVo recommend(String message, AssistantSession session)
+    {
+        if (message.matches(".*(订单|退房|续住|取消|退款|早餐|停车|发票).*")) return null;
+        // 柔性表述（推荐、比较、帮我选）交给大模型；规则直答只接结构化查询
+        if (FLEXIBLE.matcher(message).find()) return null;
+
+        String expanded = expandDateRange(message);
+        List<LocalDate> dates = extractDates(expanded);
+        Integer nights = quantity(NIGHTS, message);
+        boolean followUp = dates.isEmpty() && !isBlank(session.getCheckInDate()) && FOLLOW_UP.matcher(message).find();
+        boolean budgetMentioned = BUDGET_HINT.matcher(message).find();
+        if (dates.isEmpty() && !followUp) return null;
+        if (dates.isEmpty() && !ROOM_INTENT.matcher(message).find()) return null;
+        if (!dates.isEmpty() && !ROOM_INTENT.matcher(message).find() && nights == null && !budgetMentioned) return null;
+
+        LocalDate in;
+        LocalDate out;
+        if (dates.isEmpty())
+        {
+            try
+            {
+                in = LocalDate.parse(session.getCheckInDate());
+                LocalDate base = isBlank(session.getCheckOutDate()) ? in.plusDays(1) : LocalDate.parse(session.getCheckOutDate());
+                if (message.contains("少一晚")) out = base.minusDays(1);
+                else if (message.contains("加一晚") || message.contains("再加一晚")) out = base.plusDays(1);
+                else out = base;
+            }
+            catch (Exception e)
+            {
+                return null;
+            }
+        }
+        else
+        {
+            in = dates.get(0);
+            out = dates.size() > 1 ? dates.get(1) : in.plusDays(nights == null ? 1 : nights);
+        }
+        if (in.isBefore(LocalDate.now()) || !out.isAfter(in) || out.isAfter(in.plusDays(90)))
+        {
+            return new AssistantReplyVo(session.getSessionId(), "请提供从今天起、连续 1 至 90 晚的入住和离店日期。", "rule", List.of());
+        }
+        fillSlots(message, session);
+        int guests = session.getGuests() == null ? 1 : session.getGuests();
+        if (guests < 1 || guests > 10)
+        {
+            return new AssistantReplyVo(session.getSessionId(), "在线预订支持 1 至 10 位住客，请调整人数。", "rule", List.of());
+        }
+        session.setCheckInDate(in.toString());
+        session.setCheckOutDate(out.toString());
+        if (session.getBudget() != null && (message.contains("每晚") || message.contains("一晚预算")))
+        {
+            session.setBudget((int) Math.min(Integer.MAX_VALUE,
+                    (long) session.getBudget() * (out.toEpochDay() - in.toEpochDay())));
+        }
+
+        List<Map<String, Object>> cards = buildCards(session, in, out, guests);
         String basis = in + " 入住，" + out + " 离店，" + guests + " 人"
                 + (session.getBudget() == null ? "" : "，总预算 " + session.getBudget() + " 元");
         String answer = basis + (cards.isEmpty() ? "。暂无匹配房型，可调整日期或预算。" : "。以下按总价从低到高排列。");
         AssistantReplyVo reply = new AssistantReplyVo(session.getSessionId(), answer, "rule", List.of("query_room_availability"));
-        reply.setRooms(cards.stream().limit(5).toList());
+        reply.setRooms(cards);
         return reply;
     }
 
@@ -532,6 +700,14 @@ public class HotelAssistantService
         {
             sb.append("已知入住").append(session.getCheckInDate())
                     .append(" 离店").append(isBlank(session.getCheckOutDate()) ? "-" : session.getCheckOutDate()).append("。");
+        }
+        if (session.getGuests() != null)
+        {
+            sb.append("已知人数").append(session.getGuests()).append("人。");
+        }
+        if (session.getBudget() != null)
+        {
+            sb.append("已知总预算").append(session.getBudget()).append("元。");
         }
         sb.append("问题：").append(message);
         return sb.toString();
